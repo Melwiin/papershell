@@ -421,6 +421,13 @@ fn web_item(key: &str, name: &str, url: &str, words: &str) -> Item {
 }
 
 /// (shortcut match like "g cats", fallback "search the web for …")
+/// A web shortcut itself, for the pin bar: it waits for the words.
+pub fn web_pin(w: &crate::config::WebSearch) -> Item {
+    Item::new(Section::Web, w.name.clone(), format!("web:{}", w.key), Icon::Glyph(G_GLOBE))
+        .subtitle(format!("Shortcut: {} <words>", w.key))
+        .action(Action::new("Search…", Run::Type(format!("{} ", w.key))))
+}
+
 pub fn web(query: &str, engines: &[crate::config::WebSearch]) -> (Option<Item>, Option<Item>) {
     let q = query.trim();
     if q.is_empty() || engines.is_empty() {

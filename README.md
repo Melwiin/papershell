@@ -41,7 +41,7 @@ There are two themes, **Paper** (light) and **Ink** (dark). One switch changes t
 </picture>
 </p>
 
-**Launcher:** apps, open windows, files with a preview, commands, web shortcuts, and a calculator that knows units. It learns what you pick, and `Ctrl+K` shows everything else you can do with a result.
+**Launcher:** apps, open windows, files with a preview, commands, web shortcuts, and a calculator that knows units. It learns what you pick, and `Ctrl+K` shows everything else you can do with a result. Pin apps, files, commands and web shortcuts to the bar at the bottom with `Ctrl+D`; `Alt+1` to `Alt+0` open them.
 
 **Password prompt:** a polkit agent, so apps that need admin rights can ask for them. It holds the keyboard while it's open, so your password can't land in another window. What you type goes straight to polkit's own helper and is never stored.
 

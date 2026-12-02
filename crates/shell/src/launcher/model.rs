@@ -70,6 +70,10 @@ pub enum Run {
     /// Run a short command (e.g. bspc).
     Exec(Vec<String>),
     Copy(String),
+    /// Put this into the search field (a pinned web shortcut).
+    Type(String),
+    /// Pin the item to the bar, or take it off.
+    TogglePin,
     Shell(ShellCmd),
 }
 
