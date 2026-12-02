@@ -32,8 +32,10 @@ fn main() -> glib::ExitCode {
     glib::set_prgname(Some("papershell-settings"));
     glib::set_application_name("papershell settings");
     // Single instance: a second start focuses the open window (and its page).
+    // Dev: run a second, separate copy (e.g. against a throwaway config).
+    let id = std::env::var("PAPERSHELL_SETTINGS_ID").unwrap_or_else(|_| APP_ID.into());
     let app = gtk::Application::builder()
-        .application_id(APP_ID)
+        .application_id(id)
         .flags(gio::ApplicationFlags::HANDLES_COMMAND_LINE)
         .build();
     app.connect_command_line(|app, cmd| {
