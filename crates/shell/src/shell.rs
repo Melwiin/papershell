@@ -254,6 +254,19 @@ impl Shell {
         shell.launcher.ensure_index();
         shell.setup_watchers(css_source);
         watch_monitors(&display);
+        let weak = Rc::downgrade(&shell);
+        crate::hotplug::Hotplug::start(move |new| {
+            let weak = weak.clone();
+            // bspwm hears about the change at the same time; let it go first.
+            glib::timeout_add_local_once(Duration::from_millis(500), move || {
+                if let Some(s) = weak.upgrade() {
+                    s.apply_workspaces();
+                }
+            });
+            if let Some(name) = new {
+                eprintln!("papershell: new profile {name:?}");
+            }
+        });
         shell
     }
 
@@ -413,6 +426,18 @@ impl Shell {
         let theme = self.theme.get();
         let state = State::load();
         let saved = state.wallpapers.for_theme(theme);
+        // A connector can be renamed (another cable); its socket can't.
+        let setup = papershell_core::displays::server::read().ok();
+        let remembered = |monitor: &str| {
+            saved.get(monitor).or_else(|| {
+                let s = setup.as_ref()?;
+                let socket = |c: &str| s.sockets.iter().find(|(n, _)| n == c).map(|(_, s)| s.clone());
+                let here = socket(monitor)?;
+                saved.iter().find(|(m, _)| socket(m).as_ref() == Some(&here)).map(|(_, p)| p)
+            })
+            // A screen never seen before: what the others show.
+            .or_else(|| saved.values().next())
+        };
         self.bars
             .borrow()
             .iter()
@@ -421,7 +446,7 @@ impl Shell {
                     .iter()
                     .find(|(m, _)| *m == b.monitor)
                     .map(|(_, p)| p.clone())
-                    .or_else(|| saved.get(&b.monitor).filter(|p| p.exists()).cloned());
+                    .or_else(|| remembered(&b.monitor).filter(|p| p.exists()).cloned());
                 let fill = match chosen {
                     Some(p) => Fill::Image(p),
                     None => Fill::Color(theme.palette().bg.to_owned()),

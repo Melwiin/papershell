@@ -26,6 +26,7 @@ mod bspwm;
 mod dashboard;
 mod display_cards;
 mod displays;
+mod hotplug;
 mod launcher;
 mod panel;
 mod picker;
@@ -62,6 +63,13 @@ fn main() -> glib::ExitCode {
     let word = |i: usize| args.get(i).map(String::as_str);
     if word(0) == Some("displays") && word(1) != Some("identify") {
         return glib::ExitCode::from(displays::run(&args[1..]));
+    }
+
+    // What `papershell workspaces` would do, without doing it.
+    if word(0) == Some("workspaces") && word(1) == Some("--plan") {
+        let ops = workspaces::dry_run(&shell::load_config().workspaces);
+        println!("{}", if ops.is_empty() { "Nothing to do.".to_owned() } else { ops.join("\n") });
+        return glib::ExitCode::SUCCESS;
     }
 
     let app = gtk::Application::builder()

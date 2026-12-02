@@ -12,7 +12,7 @@ nucleo-matcher = "0.3.1"
 serde.workspace = true
 serde_json.workspace = true
 toml = "1"
-x11rb = "0.14"
+x11rb = { version = "0.14", features = ["randr"] }
 
 [dev-dependencies]
 # xtest: only for examples/xsend.rs (input simulation for testing the UI).

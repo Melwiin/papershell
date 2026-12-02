@@ -18,7 +18,7 @@ use papershell_core::state::State;
 use super::Page;
 use crate::app::App;
 use crate::shell;
-use crate::widgets::{button, choices, field, icon_button, mono, row, section, segmented, select, text, wide_row};
+use crate::widgets::{button, choices, field, icon_button, mono, row, section, segmented, select, text, toggle, wide_row};
 
 const NUMERALS: [&str; 8] = ["一", "二", "三", "四", "五", "六", "七", "八"];
 const CANVAS_HEIGHT: i32 = 280;
@@ -718,6 +718,17 @@ fn title(d: &Data, i: usize) -> String {
 
 fn saved(app: &Rc<App>, d: &Data) -> gtk::Box {
     let mut rows = Vec::new();
+    let a = Rc::downgrade(app);
+    let auto = toggle(d.file.automatic, move |on| {
+        if let Some(a) = a.upgrade() {
+            a.tell_shell(&["displays", "automatic", if on { "on" } else { "off" }]);
+        }
+    });
+    rows.push(row(
+        "Automatic",
+        "When screens are plugged in or out, use the profile that fits. Workspaces of a missing screen move to the main one, and back when it returns.",
+        &auto,
+    ));
     let fits = |p: &Profile| p.matches(&d.setup.screens).is_some();
     let mut list: Vec<&Profile> = d.file.profiles.iter().collect();
     list.sort_by_key(|p| (!fits(p), std::cmp::Reverse(p.last_used)));
