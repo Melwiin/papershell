@@ -319,7 +319,7 @@ pub fn edit(changes: &[Change]) -> Result<(), String> {
 }
 
 /// Write next to the file, then rename — readers never see half a file.
-fn write_atomic(p: &Path, text: &str) -> std::io::Result<()> {
+pub(crate) fn write_atomic(p: &Path, text: &str) -> std::io::Result<()> {
     // Dotfile managers symlink configs; replace the target, not the link.
     let p = std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
     if let Some(dir) = p.parent() {

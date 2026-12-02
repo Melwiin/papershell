@@ -525,6 +525,7 @@ dependencies = [
  "serde_json",
  "toml",
  "toml_edit",
+ "x11rb",
 ]
 
 [[package]]

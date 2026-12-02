@@ -13,6 +13,7 @@
 //!   papershell wallpaper set FILE [--theme paper|ink] [--monitor NAME]
 //!   papershell settings [PAGE] open the settings app
 //!   papershell restart         restart the running shell in place
+//!   papershell displays        what's connected, and what papershell would do
 //!   papershell workspaces      (re)create bspwm desktops from the config
 //!   papershell quit            stop the running shell
 //!
@@ -23,6 +24,7 @@ mod audio;
 mod bar;
 mod bspwm;
 mod dashboard;
+mod displays;
 mod launcher;
 mod panel;
 mod picker;
@@ -46,12 +48,18 @@ use state::State;
 use theme::Theme;
 
 const APP_ID: &str = "dev.papershell.Shell";
-const USAGE: &str = "usage: papershell [theme [toggle|paper|ink|light|dark] | panel audio|power | dashboard | launcher | wallpaper [set FILE [--theme paper|ink] [--monitor NAME]] | settings [PAGE] | restart | workspace N | send N | workspaces | quit]\n";
+const USAGE: &str = "usage: papershell [theme [toggle|paper|ink|light|dark] | panel audio|power | dashboard | launcher | wallpaper [set FILE [--theme paper|ink] [--monitor NAME]] | settings [PAGE] | displays … | restart | workspace N | send N | workspaces | quit]\n";
 
 fn main() -> glib::ExitCode {
     // Used by hot reload to check a freshly built binary actually starts.
     if std::env::args().nth(1).as_deref() == Some("probe") {
         return glib::ExitCode::SUCCESS;
+    }
+
+    // Reads the screens only; needs no running shell (nor GTK).
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("displays") {
+        return glib::ExitCode::from(displays::run(&args[1..]));
     }
 
     let app = gtk::Application::builder()

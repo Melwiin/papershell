@@ -160,6 +160,7 @@ For kitty, add `include theme.conf` to `kitty.conf`.
 | `papershell workspace N` · `send N` | go to workspace N, or send the window there |
 | `papershell wallpaper set FILE [--theme paper\|ink] [--monitor NAME]` | set a wallpaper |
 | `papershell settings [PAGE]` | open settings |
+| `papershell displays` · `displays plan` | what's connected, and how papershell would arrange it (only prints) |
 | `papershell restart` · `quit` | restart in place, or stop |
 
 Settings live in `~/.config/papershell/config.toml`. The file is created with comments on first start, and saving it applies it.
