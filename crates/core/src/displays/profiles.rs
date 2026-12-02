@@ -168,6 +168,8 @@ struct Raw {
     version: u32,
     #[serde(default)]
     automatic: bool,
+    #[serde(default)]
+    live: bool,
     #[serde(rename = "name", default)]
     names: Vec<Named>,
     #[serde(rename = "profile", default)]
@@ -188,6 +190,8 @@ pub struct Named {
 pub struct File {
     /// React to screens being plugged in and out.
     pub automatic: bool,
+    /// Change real screens right away. Off unless the owner says so.
+    pub live: bool,
     pub names: Vec<Named>,
     pub profiles: Vec<Profile>,
 }
@@ -237,12 +241,12 @@ fn parse(text: &str) -> Result<File, String> {
     if f.version > VERSION {
         return Err(format!("written by a newer papershell (version {})", f.version));
     }
-    Ok(File { automatic: f.automatic, names: f.names, profiles: f.profiles })
+    Ok(File { automatic: f.automatic, live: f.live, names: f.names, profiles: f.profiles })
 }
 
 fn render(f: &File) -> Result<String, String> {
     let raw =
-        Raw { version: VERSION, automatic: f.automatic, names: f.names.clone(), profiles: f.profiles.clone() };
+        Raw { version: VERSION, automatic: f.automatic, live: f.live, names: f.names.clone(), profiles: f.profiles.clone() };
     let body = toml::to_string(&raw).map_err(|e| e.to_string())?;
     Ok(format!("# Screen profiles, written by papershell. Change them in papershell settings.\n\n{body}"))
 }
@@ -364,7 +368,7 @@ mod tests {
         p.name = "Schreibtisch „A“ + \"B\"".into();
         p.screens[1].rotation = Rotation::Left;
         p.screens[1].hz = 59.94;
-        let mut f = File { automatic: true, names: vec![], profiles: vec![p] };
+        let mut f = File { automatic: true, live: true, names: vec![], profiles: vec![p] };
         f.set_name(&desk().screens[1], "  Links  ");
         assert_eq!(parse(&render(&f).unwrap()).unwrap(), f);
         assert!(parse("version = 99").is_err());

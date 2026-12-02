@@ -12,6 +12,7 @@
 
 pub mod edid;
 pub mod layout;
+pub mod nvidia;
 pub mod pending;
 pub mod profiles;
 pub mod randr;

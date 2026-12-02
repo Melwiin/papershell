@@ -5,6 +5,7 @@
 use papershell_core::displays::layout::{Plan, differences, plan, xrandr_args};
 use std::io::Read as _;
 
+use papershell_core::displays::nvidia::{Trouble, metamode};
 use papershell_core::displays::pending::{self, Begun};
 use papershell_core::displays::profiles::{self, Fit, Profile, now};
 use papershell_core::displays::{Mode, Monitor, Screen, Setup, hz, server};
@@ -21,6 +22,7 @@ usage: papershell displays                 what's connected
        papershell displays rename OLD NEW | delete NAME
        papershell displays name SCREEN [NAME]
        papershell displays automatic [on|off]
+       papershell displays live [on|off]   change real screens right away (experimental)
 
 what if:  --without SCREEN        as if it were unplugged
           --add NAME=1920x1080@60 as if a new one were plugged in
@@ -46,6 +48,11 @@ pub fn run(args: &[String]) -> u8 {
         ["delete", name] => delete(name),
         ["name", screen] => name_screen(screen, ""),
         ["name", screen, name] => name_screen(screen, name),
+        ["live"] => profiles::load().map(|f| println!("{}", if f.live { "on" } else { "off" })),
+        ["live", v @ ("on" | "off")] => change(|f| {
+            f.live = *v == "on";
+            Ok(())
+        }),
         ["automatic"] => {
             profiles::load().map(|f| println!("{}", if f.automatic { "on" } else { "off" }))
         }
@@ -219,7 +226,13 @@ fn describe(setup: &Setup, p: &Plan) -> String {
     for x in d {
         line(format!("  {x}"));
     }
-    line(format!("\nWith (not run):\n  xrandr {}", xrandr_args(setup, &p.targets).join(" ")));
+    line(match papershell_core::displays::nvidia::present() {
+        true => match metamode(setup, &p.targets) {
+            Ok(m) => format!("\nWith (not run):\n  nvidia-settings --assign CurrentMetaMode=\"{m}\""),
+            Err(e) => format!("\nNot possible: {e}"),
+        },
+        false => format!("\nWith (not run):\n  xrandr {}", xrandr_args(setup, &p.targets).join(" ")),
+    });
     o
 }
 
@@ -307,7 +320,9 @@ fn apply() -> Result<(), String> {
     if let Some(e) = p.problems.errors.first() {
         return Err(e.clone());
     }
-    server::execute(&setup, &p.targets)?;
+    server::execute(&setup, &p.targets).map_err(|t| match t {
+        Trouble::Refused(e) | Trouble::Stuck(e) => e,
+    })?;
     loaded?;
     let mut profile = p.profile;
     profile.last_used = now();

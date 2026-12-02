@@ -215,6 +215,8 @@ fn update_bar(app: &Rc<App>) {
     }
     let problems = layout::check(&d.setup, &d.draft);
     let locked = server::allowed().err();
+    let nvidia = server::simulated().is_none() && papershell_core::displays::nvidia::present();
+    let locked = locked.or(papershell_core::displays::nvidia::forbidden(&d.setup, &d.draft).filter(|_| nvidia));
     let first = locked.clone().or(problems.errors.first().or(problems.warnings.first()).cloned());
     let bad = locked.is_some() || !problems.errors.is_empty();
     let (apply, discard) = (Rc::downgrade(app), Rc::downgrade(app));
@@ -279,6 +281,7 @@ pub fn build(app: &Rc<App>) -> Vec<gtk::Box> {
     }
     out.push(one(app, &d));
     out.push(saved(app, &d));
+    out.push(live(app, &d));
     out
 }
 
@@ -706,12 +709,33 @@ fn one(app: &Rc<App>, d: &Data) -> gtk::Box {
         },
     );
     rot.set_sensitive(!dup);
-    rows.push(row("Rotation", "", &rot));
+    let nvidia = server::simulated().is_none() && papershell_core::displays::nvidia::present();
+    let why = if nvidia { "Can't be applied while running: it freezes the NVIDIA driver." } else { "" };
+    rows.push(row("Rotation", why, &rot));
     section(&title(d, i), &rows)
 }
 
 fn title(d: &Data, i: usize) -> String {
     d.screen_name(&d.setup.screens[i]).to_uppercase()
+}
+
+// ───────────────────────────── Live switching ─────────────────────────────
+
+fn live(app: &Rc<App>, d: &Data) -> gtk::Box {
+    let a = Rc::downgrade(app);
+    let sw = toggle(d.file.live, move |on| {
+        if let Some(a) = a.upgrade() {
+            a.tell_shell(&["displays", "live", if on { "on" } else { "off" }]);
+        }
+    });
+    section(
+        "EXPERIMENTAL",
+        &[row(
+            "Live switching",
+            "Apply changes right away. This has crashed the NVIDIA driver before: save your work first. Off, nothing on your screens is changed.",
+            &sw,
+        )],
+    )
 }
 
 // ───────────────────────────── Profiles ─────────────────────────────
