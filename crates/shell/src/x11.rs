@@ -262,17 +262,7 @@ pub fn hold_focus(win: &gtk::Window) {
             }
         });
     });
-    // X gives the focus to the root window when a popup goes away, so keys would
-    // go wherever the pointer is. Hand it back to the window that had it.
-    win.connect_visible_notify(|w| {
-        if !w.is_visible() {
-            gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(60), || {
-                if let Err(e) = return_focus() {
-                    eprintln!("papershell: returning focus: {e}");
-                }
-            });
-        }
-    });
+    return_focus_after(win);
     let click = gtk::GestureClick::new();
     click.set_propagation_phase(gtk::PropagationPhase::Capture);
     let weak = win.downgrade();
@@ -282,6 +272,20 @@ pub fn hold_focus(win: &gtk::Window) {
         }
     });
     win.add_controller(click);
+}
+
+/// X gives the focus to the root window when a popup goes away, so keys would
+/// go wherever the pointer is. Hand it back to the window that had it.
+pub fn return_focus_after(win: &gtk::Window) {
+    win.connect_visible_notify(|w| {
+        if !w.is_visible() {
+            gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(60), || {
+                if let Err(e) = return_focus() {
+                    eprintln!("papershell: returning focus: {e}");
+                }
+            });
+        }
+    });
 }
 
 /// If nothing has the keyboard focus, give it to bspwm's focused window.

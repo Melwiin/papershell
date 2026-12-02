@@ -1,4 +1,4 @@
-//! Panels: paper cards that drop down from the bar (audio, power, ...).
+//! Panels: paper cards that drop down from the bar (audio, network, ...).
 //!
 //! On X11 they are override-redirect windows, so bspwm leaves them alone and we
 //! place them exactly under the bar cell that opened them. A panel closes when:
@@ -6,6 +6,7 @@
 //!   * another panel opens,
 //!   * the pointer leaves it (after a short grace period),
 //!   * bspwm focus moves to another window or desktop.
+//! While a password is being typed, only the first two (and Escape) count.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -25,6 +26,8 @@ pub struct Panel {
     pos: Cell<(i32, i32)>,
     /// The pointer has been inside since the panel opened.
     entered: Cell<bool>,
+    /// Something is being typed: stay open, keep the keyboard.
+    typing: Cell<bool>,
     close_timer: RefCell<Option<glib::SourceId>>,
     on_hide: RefCell<Vec<Box<dyn Fn()>>>,
 }
@@ -53,6 +56,7 @@ impl Panel {
             width,
             pos: Cell::new((0, 0)),
             entered: Cell::new(false),
+            typing: Cell::new(false),
             close_timer: RefCell::new(None),
             on_hide: RefCell::new(Vec::new()),
         });
@@ -74,6 +78,10 @@ impl Panel {
             if let Some(p) = weak.upgrade() {
                 p.entered.set(true);
                 p.cancel_close();
+                // The focus follows the pointer, here too.
+                if p.typing.get() {
+                    p.take_keyboard();
+                }
             }
         });
         let weak = Rc::downgrade(&panel);
@@ -86,7 +94,9 @@ impl Panel {
             let id = glib::timeout_add_local_once(LEAVE_GRACE, move || {
                 if let Some(p) = weak.upgrade() {
                     p.close_timer.borrow_mut().take();
-                    p.hide();
+                    if !p.typing.get() {
+                        p.hide();
+                    }
                 }
             });
             p.cancel_close();
@@ -107,6 +117,7 @@ impl Panel {
             glib::Propagation::Proceed
         });
         panel.window.add_controller(keys);
+        x11::return_focus_after(&panel.window);
 
         panel
     }
@@ -148,6 +159,27 @@ impl Panel {
         self.window.set_visible(false);
         for f in self.on_hide.borrow().iter() {
             f();
+        }
+    }
+
+    /// Focus moved elsewhere. Half-typed things stay.
+    pub fn hide_unless_typing(&self) {
+        if !self.typing.get() {
+            self.hide();
+        }
+    }
+
+    /// While typing, the panel has the keyboard and doesn't close by itself.
+    pub fn set_typing(&self, on: bool) {
+        self.typing.set(on);
+        if on {
+            self.take_keyboard();
+        }
+    }
+
+    fn take_keyboard(&self) {
+        if let Some(id) = x11::xid(&self.window).filter(|_| self.is_open()) {
+            let _ = x11::focus(id);
         }
     }
 

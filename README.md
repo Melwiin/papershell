@@ -25,6 +25,7 @@ There are two themes, **Paper** (light) and **Ink** (dark). One switch changes t
 
 - **Workspaces** with any labels you like, numbered per monitor or across all of them.
 - **Audio:** scroll to change the volume; click for outputs, inputs and every app's own volume.
+- **Network:** the connection at a glance; click for Wi-Fi networks, right-click to switch Wi-Fi off and on. Needs NetworkManager.
 - **Session:** lock, suspend, log out, reboot, shut down. Anything you can't undo asks twice.
 - Fullscreen apps cover the bar.
 
@@ -178,7 +179,7 @@ For kitty, add `include theme.conf` to `kitty.conf`.
 | `papershell` | start the shell |
 | `papershell theme [toggle\|paper\|ink]` | switch the whole desktop |
 | `papershell launcher` · `dashboard` · `wallpaper` | open or close |
-| `papershell panel audio\|power` | open or close a panel |
+| `papershell panel audio\|network\|power` | open or close a panel |
 | `papershell workspace N` · `send N` | go to workspace N, or send the window there |
 | `papershell wallpaper set FILE [--theme paper\|ink] [--monitor NAME]` | set a wallpaper |
 | `papershell settings [PAGE]` | open settings |

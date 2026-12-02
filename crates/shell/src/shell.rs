@@ -10,6 +10,7 @@ use crate::audio::{AudioCell, AudioCtl, AudioPanel};
 use crate::bar::Bar;
 use crate::config::{self, Config};
 use crate::launcher::model::ShellCmd;
+use crate::network::NetworkPanel;
 use crate::notifications::{Center, Surroundings};
 use crate::launcher::{self, Launcher};
 use crate::panel::{self, Panel};
@@ -19,6 +20,7 @@ use crate::state::State;
 use crate::theme::{self, Theme};
 use crate::wallpaper::{self, Fill};
 use crate::{bspwm, hotreload, util, workspaces};
+use papershell_core::network::{self, Network};
 
 pub struct Shell {
     provider: gtk::CssProvider,
@@ -31,6 +33,7 @@ pub struct Shell {
     audio_cells: RefCell<Vec<Rc<AudioCell>>>,
     audio_ui: Rc<AudioPanel>,
     audio_panel: Rc<Panel>,
+    network: Option<NetworkBits>,
     power_ui: Rc<PowerPanel>,
     power_panel: Rc<Panel>,
     power_cells: RefCell<Vec<gtk::Button>>,
@@ -50,6 +53,66 @@ pub struct Shell {
     xsettings: RefCell<Option<crate::xsettings::XSettings>>,
     /// File monitors must stay alive to keep delivering events.
     watchers: RefCell<Vec<gio::FileMonitor>>,
+}
+
+/// The network panel. Missing only without a system bus.
+struct NetworkBits {
+    ctl: Rc<Network>,
+    ui: Rc<NetworkPanel>,
+    panel: Rc<Panel>,
+    cells: RefCell<Vec<gtk::Button>>,
+    _agent: Option<network::agent::Agent>,
+}
+
+impl NetworkBits {
+    fn start(app: &gtk::Application, shell: &Weak<Shell>) -> Result<Self, glib::Error> {
+        let ctl = Network::start(&papershell_core::bus::system()?);
+        let (w1, w2, w3) = (shell.clone(), shell.clone(), shell.clone());
+        let ui = NetworkPanel::new(
+            &ctl,
+            crate::network::Callbacks {
+                typing: Box::new(move |on| {
+                    if let Some(n) = w1.upgrade().as_ref().and_then(|s| s.network.as_ref()) {
+                        n.panel.set_typing(on);
+                    }
+                }),
+                show: Box::new(move || {
+                    if let Some(s) = w2.upgrade().filter(|s| s.network.as_ref().is_some_and(|n| !n.panel.is_open())) {
+                        s.toggle_panel_named("network");
+                    }
+                }),
+                browse: Box::new(move |uri| {
+                    if let Some(s) = w3.upgrade() {
+                        s.close_panels();
+                    }
+                    util::run(&["xdg-open", uri]);
+                }),
+            },
+        );
+        let panel = Panel::new(app, "network", 400, &ui.widget);
+        let u = Rc::downgrade(&ui);
+        panel.connect_hide(move || {
+            if let Some(u) = u.upgrade() {
+                u.closed();
+            }
+        });
+        let (u1, u2) = (Rc::downgrade(&ui), Rc::downgrade(&ui));
+        let agent = network::agent::start(
+            &ctl,
+            move |r| {
+                if let Some(u) = u1.upgrade() {
+                    u.ask(r);
+                }
+            },
+            move |connection| {
+                if let Some(u) = u2.upgrade() {
+                    u.ask_no_more(connection);
+                }
+            },
+        );
+        let agent = agent.inspect_err(|e| eprintln!("papershell: network passwords: {e}")).ok();
+        Ok(NetworkBits { ctl, ui, panel, cells: RefCell::default(), _agent: agent })
+    }
 }
 
 /// Load config, falling back to defaults (and saying why) if the file is broken.
@@ -146,6 +209,10 @@ impl Shell {
                 },
             );
 
+            let network = NetworkBits::start(app, weak)
+                .inspect_err(|e| eprintln!("papershell: network: {e}"))
+                .ok();
+
             Shell {
                 provider,
                 css_template: RefCell::new(template),
@@ -156,6 +223,7 @@ impl Shell {
                 audio_cells: RefCell::default(),
                 audio_ui,
                 audio_panel,
+                network,
                 power_ui,
                 power_panel,
                 power_cells: RefCell::default(),
@@ -220,6 +288,19 @@ impl Shell {
                     s.toggle_panel(&s.audio_panel, panel::right_edge(cell, mon_x));
                 }
             });
+            let mut before: Vec<gtk::Widget> = Vec::new();
+            if let Some(n) = &shell.network {
+                let weak = Rc::downgrade(&shell);
+                let cell = crate::network::cell(&n.ctl, move |b| {
+                    if let Some(s) = weak.upgrade() {
+                        s.toggle_network(panel::right_edge(b, mon_x));
+                    }
+                });
+                before.push(cell.clone().upcast());
+                n.cells.borrow_mut().push(cell);
+            }
+            before.push(audio_cell.widget.clone().upcast());
+
             let weak = Rc::downgrade(&shell);
             let power_cell = power::cell(move |b| {
                 if let Some(s) = weak.upgrade() {
@@ -241,7 +322,7 @@ impl Shell {
                 &m,
                 on_theme.clone(),
                 vec![bell.upcast()],
-                vec![audio_cell.widget.clone().upcast()],
+                before,
                 vec![power_cell.clone().upcast()],
             );
             shell.power_cells.borrow_mut().push(power_cell);
@@ -269,7 +350,7 @@ impl Shell {
         let weak = Rc::downgrade(&shell);
         bspwm::on_focus_change(move || {
             if let Some(s) = weak.upgrade() {
-                s.close_panels();
+                s.focus_moved();
             }
         });
 
@@ -320,8 +401,18 @@ impl Shell {
         shell
     }
 
-    fn panels(&self) -> [&Rc<Panel>; 2] {
-        [&self.audio_panel, &self.power_panel]
+    fn panels(&self) -> Vec<&Rc<Panel>> {
+        let mut v = vec![&self.audio_panel, &self.power_panel];
+        v.extend(self.network.as_ref().map(|n| &n.panel));
+        v
+    }
+
+    fn toggle_network(&self, x_right: i32) {
+        let Some(n) = &self.network else { return };
+        if !n.panel.is_open() {
+            n.ui.opened();
+        }
+        self.toggle_panel(&n.panel, x_right);
     }
 
     fn toggle_panel(&self, which: &Rc<Panel>, x_right: i32) {
@@ -349,6 +440,11 @@ impl Shell {
                 let Some(c) = cells.get(i) else { return false };
                 self.toggle_panel(&self.audio_panel, panel::right_edge(&c.widget, bar.x));
             }
+            "network" => {
+                let Some(n) = &self.network else { return false };
+                let Some(c) = n.cells.borrow().get(i).cloned() else { return false };
+                self.toggle_network(panel::right_edge(&c, bar.x));
+            }
             "power" => {
                 let cells = self.power_cells.borrow();
                 let Some(c) = cells.get(i) else { return false };
@@ -364,6 +460,18 @@ impl Shell {
         for p in self.panels() {
             p.hide();
         }
+        self.close_popups();
+    }
+
+    /// The same, but a panel that's being typed into stays.
+    fn focus_moved(&self) {
+        for p in self.panels() {
+            p.hide_unless_typing();
+        }
+        self.close_popups();
+    }
+
+    fn close_popups(&self) {
         self.picker.cancel();
         self.launcher.hide();
         self.dashboard.hide();

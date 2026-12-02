@@ -596,6 +596,29 @@ scale:hover slider {
 .disp-row.selected { background-color: {{surface}}; box-shadow: inset 2px 0 0 {{text}}; }
 .disp-row .status-dot.none { background-color: transparent; }
 
+/* ── Network ─────────────────────────────────────────────────────── */
+.bar .status {
+  padding: 0 16px;
+  color: {{muted}};
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.bar .status:hover { background-color: {{surface}}; color: {{text}}; }
+.bar .status.on { color: {{text}}; }
+.net-icon { font-size: 20px; color: {{text}}; }
+.net-about { color: {{muted}}; font-size: 10px; letter-spacing: 1.6px; }
+.net-trouble { color: {{red}}; }
+.net-row + .net-row { border-top: 1px solid {{line}}; }
+.net-name { color: inherit; }
+.net-note { font-size: 9px; letter-spacing: 1.8px; color: {{muted}}; }
+.net-note.warn { color: {{red}}; }
+.net-lock { font-size: 13px; color: {{muted}}; }
+.device-row .meter-cell { min-width: 4px; min-height: 6px; margin-right: 2px; }
+.device-row.busy .mark { border-color: {{text}}; }
+.net-detail { padding: 4px 12px 14px 29px; }
+.net-entry { padding: 7px 10px; font-size: 13px; }
+.net-entry placeholder,
+.net-entry > text > placeholder { color: {{muted}}; }
+
 /* ── Notifications ───────────────────────────────────────────────── */
 .bar .bell {
   padding: 0 18px;
