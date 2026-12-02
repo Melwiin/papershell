@@ -5,7 +5,7 @@ use papershell_core::config::{self, Change, Workspaces};
 use papershell_core::workspaces::monitors;
 
 use crate::app::App;
-use crate::widgets::{choices, icon_button, mono, row, section, segmented, stepper, text, wide_row};
+use crate::widgets::{choices, icon_button, mono, row, section, segmented, stepper, text, toggle, wide_row};
 
 /// The number keys only go this far (Super+1 … Super+9).
 const KEYS: usize = 9;
@@ -54,6 +54,13 @@ pub fn build(app: &Rc<App>) -> Vec<gtk::Box> {
         },
     );
 
+    let a = Rc::downgrade(app);
+    let drag = toggle(app.store.get().windows.drag, move |v| {
+        if let Some(a) = a.upgrade() {
+            a.save(&[Change::bool("windows", "drag", v)]);
+        }
+    });
+
     let mut out = vec![
         section("RESULT", &[wrap(&preview)]),
         section(
@@ -76,6 +83,14 @@ pub fn build(app: &Rc<App>) -> Vec<gtk::Box> {
     if mons.len() > 1 {
         out.push(order(app, &mons));
     }
+    out.push(section(
+        "WINDOWS",
+        &[row(
+            "Drag to rearrange",
+            "Super + left drag lifts a tiled window out; let go, it's tiled there. Off: it swaps places with others.",
+            &drag,
+        )],
+    ));
     out
 }
 

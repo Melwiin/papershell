@@ -32,6 +32,7 @@ mod dashboard;
 mod display_cards;
 mod display_popup;
 mod displays;
+mod drag;
 mod hotplug;
 mod launcher;
 mod network;

@@ -22,6 +22,20 @@ pub struct Config {
     pub controller: Controller,
     pub network: Network,
     pub bluetooth: Bluetooth,
+    pub windows: Windows,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Windows {
+    /// Dragging lifts a tiled window out of the layout; let go, it's tiled there.
+    pub drag: bool,
+}
+
+impl Default for Windows {
+    fn default() -> Self {
+        Windows { drag: true }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -244,6 +258,7 @@ impl Default for Config {
             controller: Controller::default(),
             network: Network::default(),
             bluetooth: Bluetooth::default(),
+            windows: Windows::default(),
         }
     }
 }
@@ -388,6 +403,10 @@ over_fullscreen = false
 # [[notifications.rule]]
 # app = "Spotify"
 # action = "hub"
+
+[windows]
+# Super + left drag lifts a tiled window; let go, it's tiled there. false: bspwm's own drag.
+drag = true
 
 [network]
 show_in_bar = true
@@ -599,7 +618,7 @@ mod tests {
         assert_eq!(c.launcher.web.len(), Launcher::default().web.len());
         assert_eq!(c.launcher.web[0].key, "g");
         assert_eq!(c.notifications, Notifications::default());
-        assert_eq!((c.network, c.bluetooth), (Network::default(), Bluetooth::default()));
+        assert_eq!((c.network, c.bluetooth, c.windows), (Network::default(), Bluetooth::default(), Windows::default()));
         let r: Config = toml::from_str("[[notifications.rule]]\napp = \"x\"\naction = \"hub\"\n").unwrap();
         assert_eq!(r.notifications.rules[0].action, RuleAction::Hub);
     }

@@ -37,6 +37,7 @@ pub struct Shell {
     audio_panel: Rc<Panel>,
     network: Option<NetworkBits>,
     bluetooth: Option<BluetoothBits>,
+    drag: Option<crate::drag::Drag>,
     power_ui: Rc<PowerPanel>,
     power_panel: Rc<Panel>,
     power_cells: RefCell<Vec<gtk::Button>>,
@@ -285,6 +286,7 @@ impl Shell {
                 audio_panel,
                 network,
                 bluetooth,
+                drag: crate::drag::Drag::start().inspect_err(|e| eprintln!("papershell: dragging: {e}")).ok(),
                 power_ui,
                 power_panel,
                 power_cells: RefCell::default(),
@@ -413,6 +415,10 @@ impl Shell {
         }
 
         shell.set_theme(shell.theme.get());
+
+        if let Some(d) = &shell.drag {
+            d.set(shell.config.borrow().windows.drag);
+        }
 
         // Games that re-create their window stay on their own desktop.
         bspwm::keep_windows_home();
@@ -895,6 +901,9 @@ impl Shell {
                 }
                 if let Some(c) = self.controllers.borrow().as_ref() {
                     c.refresh();
+                }
+                if let Some(d) = &self.drag {
+                    d.set(self.config.borrow().windows.drag);
                 }
                 if let Some(n) = &self.network {
                     n.ctl.poke();

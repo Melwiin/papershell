@@ -550,6 +550,9 @@ fn every_control_writes_its_setting() {
     click(&row(&app, "Workspaces per monitor"), "−");
     assert_eq!(file().workspaces.per_monitor, n - 1);
     click(&row(&app, "Workspaces per monitor"), "+");
+    click(&row(&app, "Drag to rearrange"), "OFF");
+    assert!(!file().windows.drag);
+    click(&row(&app, "Drag to rearrange"), "ON");
     click(&row(&app, "Numbering"), "RESTART");
     assert!(file().workspaces.restart_per_monitor);
     click(&row(&app, "Numbering"), "CONTINUE");
