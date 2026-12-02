@@ -135,6 +135,8 @@ super + space
 	papershell launcher
 super + d
 	papershell dashboard
+super + n
+    papershell notifications
 super + ctrl + t
 	papershell theme toggle
 super + ctrl + w
