@@ -5,6 +5,7 @@
 
 pub mod agent;
 pub mod model;
+pub mod profile;
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -219,6 +220,85 @@ impl Network {
             let args = (Props::new(),).to_variant();
             let _ = o.call(&w.path, WIRELESS, "RequestScan", Some(args)).await;
         });
+    }
+
+    /// Tell listeners again, though nothing changed (a setting of ours did).
+    pub fn poke(&self) {
+        let st = self.state();
+        let all = self.listeners.borrow().clone();
+        for f in all {
+            f(&st);
+        }
+    }
+
+    // ───────────── Saved connections ─────────────
+
+    /// What's known of a saved connection, without its password.
+    pub fn saved(&self, path: &str) -> Option<Settings> {
+        self.saved.borrow().get(path).cloned()
+    }
+
+    /// Change a saved connection. `keep`: for good, not only until NetworkManager restarts.
+    pub async fn change(&self, path: &str, s: Settings, keep: bool) -> Result<(), String> {
+        let flags: u32 = if keep { 1 } else { 2 };
+        let args = (s, flags, Props::new()).to_variant();
+        self.objects.call(path, CONNECTION, "Update2", Some(args)).await.map(drop).map_err(|e| bus::message(&e))
+    }
+
+    /// If the connection is in use, start it again with its new settings.
+    pub async fn reapply(&self, path: &str) -> Result<(), String> {
+        let Some(device) = self.state.borrow().used_by(path) else { return Ok(()) };
+        let args = (bus::path(path), bus::path(&device), bus::path("/")).to_variant();
+        self.objects.call(MANAGER, NM, "ActivateConnection", Some(args)).await.map(drop).map_err(|e| bus::message(&e))
+    }
+
+    /// Put things back right now, whatever it takes: the program is about to end.
+    pub fn restore_blocking(&self, path: &str, s: Settings) {
+        let device = self.state.borrow().used_by(path);
+        let call = |at: &str, iface: &str, method: &str, args: glib::Variant| {
+            let flags = gio::DBusCallFlags::NONE;
+            let r = self.conn().call_sync(Some(NM), at, iface, method, Some(&args), None, flags, 5000, gio::Cancellable::NONE);
+            if let Err(e) = r {
+                eprintln!("papershell: network: {method}: {}", bus::message(&e));
+            }
+        };
+        call(path, CONNECTION, "Update2", (s, 1u32, Props::new()).to_variant());
+        if let Some(d) = device {
+            call(MANAGER, NM, "ActivateConnection", (bus::path(path), bus::path(&d), bus::path("/")).to_variant());
+        }
+    }
+
+    pub async fn password(&self, path: &str) -> Result<String, String> {
+        let args = ("802-11-wireless-security",).to_variant();
+        let r = self.objects.call(path, CONNECTION, "GetSecrets", Some(args)).await.map_err(|e| bus::message(&e))?;
+        bus::interfaces(&r.child_value(0))
+            .get("802-11-wireless-security")
+            .and_then(|s| bus::get::<String>(s, "psk"))
+            .ok_or_else(|| "No password is stored.".into())
+    }
+
+    /// Connect to a network that hides its name.
+    pub fn join_hidden(self: &Rc<Self>, name: &str, security: Security, password: &str) {
+        let Some(wifi) = self.state.borrow().wifi.clone() else { return };
+        let ssid = name.as_bytes().to_vec();
+        *self.failed.borrow_mut() = None;
+        *self.attempt.borrow_mut() = Some(Attempt { ssid: ssid.clone(), created: None, begun: false });
+        let args = (profile::hidden(name, security, password), bus::path(&wifi.path), bus::path("/")).to_variant();
+        let me = self.clone();
+        glib::spawn_future_local(async move {
+            match me.objects.call(MANAGER, NM, "AddAndActivateConnection", Some(args)).await {
+                Ok(r) => {
+                    if let Some(a) = me.attempt.borrow_mut().as_mut().filter(|a| a.ssid == ssid) {
+                        a.created = r.child_value(0).str().map(str::to_owned);
+                    }
+                }
+                Err(e) => {
+                    me.attempt.borrow_mut().take_if(|a| a.ssid == ssid);
+                    me.fail(&ssid, &bus::message(&e));
+                }
+            }
+        });
+        self.update();
     }
 
     /// Connect to a network in range. `password`: for a new one, or instead of the saved one.

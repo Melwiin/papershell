@@ -21,11 +21,14 @@ const XML: &str = r#"<node>
 </interface>
 <interface name="org.bluez.Adapter1">
   <property name="Powered" type="b" access="readwrite"/>
+  <property name="Alias" type="s" access="readwrite"/>
+  <property name="Discoverable" type="b" access="readwrite"/>
   <method name="StartDiscovery"/><method name="StopDiscovery"/>
   <method name="RemoveDevice"><arg type="o" direction="in"/></method>
 </interface>
 <interface name="org.bluez.Device1">
   <property name="Trusted" type="b" access="readwrite"/>
+  <property name="Alias" type="s" access="readwrite"/>
   <method name="Connect"/><method name="Disconnect"/><method name="Pair"/><method name="CancelPairing"/>
 </interface>
 <interface name="org.bluez.AgentManager1">
@@ -78,6 +81,7 @@ impl FakeBluez {
             ("Alias", "desk".to_variant()),
             ("Powered", powered.to_variant()),
             ("Discovering", false.to_variant()),
+            ("Discoverable", false.to_variant()),
         ]));
         f.export("/", "org.freedesktop.DBus.ObjectManager");
         f.export("/org/bluez", "org.bluez.AgentManager1");
@@ -91,6 +95,7 @@ impl FakeBluez {
         let path = format!("{HCI}/dev_{n:02}");
         let mut d = props(vec![
             ("Alias", if name.is_empty() { format!("00-00-00-00-00-{n:02}") } else { name.to_owned() }.to_variant()),
+            ("Address", format!("00:00:00:00:00:{n:02}").to_variant()),
             ("Icon", icon.to_variant()),
             ("Paired", paired.to_variant()),
             ("Trusted", paired.to_variant()),

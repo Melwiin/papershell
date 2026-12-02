@@ -45,6 +45,11 @@ const XML: &str = r#"<node>
 <interface name="org.freedesktop.NetworkManager.Settings.Connection">
   <method name="GetSettings"><arg type="a{sa{sv}}" direction="out"/></method>
   <method name="Update"><arg type="a{sa{sv}}" direction="in"/></method>
+  <method name="Update2">
+    <arg type="a{sa{sv}}" direction="in"/><arg type="u" direction="in"/><arg type="a{sv}" direction="in"/>
+    <arg type="a{sv}" direction="out"/>
+  </method>
+  <method name="GetSecrets"><arg type="s" direction="in"/><arg type="a{sa{sv}}" direction="out"/></method>
   <method name="Delete"/>
 </interface>
 </node>"#;
@@ -55,6 +60,10 @@ pub struct FakeNm {
     pub saved: RefCell<BTreeMap<String, Settings>>,
     /// The right password of each network.
     passwords: RefCell<HashMap<Vec<u8>, String>>,
+    /// Every Update2: which connection, and its flags.
+    pub updates: RefCell<Vec<(String, u32)>>,
+    /// Every ActivateConnection.
+    pub started: RefCell<Vec<String>>,
     /// Networks that never answer.
     silent: RefCell<Vec<Vec<u8>>>,
     agent: RefCell<Option<String>>,
@@ -80,6 +89,8 @@ impl FakeNm {
             saved: RefCell::default(),
             passwords: RefCell::default(),
             silent: RefCell::default(),
+            updates: RefCell::default(),
+            started: RefCell::default(),
             agent: RefCell::default(),
             scans: RefCell::new(0),
             next: RefCell::new(1),
@@ -171,12 +182,24 @@ impl FakeNm {
         self.store(s)
     }
 
+    /// The cable gets a saved connection.
+    pub fn cable(self: &Rc<Self>) -> String {
+        let mut s = Settings::from([
+            ("connection".to_owned(), props(vec![("id", "Wired connection 1".to_variant()), ("type", "802-3-ethernet".to_variant())])),
+            ("ipv4".to_owned(), props(vec![("method", "auto".to_variant())])),
+        ]);
+        s.get_mut("connection").expect("just put").insert("uuid".into(), "1".to_variant());
+        let path = self.store(s);
+        self.set("/org/freedesktop/NetworkManager/ActiveConnection/1", ACTIVE, vec![("Connection", p(&path).to_variant())]);
+        path
+    }
+
     fn store(self: &Rc<Self>, mut s: Settings) -> String {
         let n = self.next.replace_with(|n| *n + 1);
         let path = format!("/org/freedesktop/NetworkManager/Settings/{n}");
         // NetworkManager fills in the rest.
         let c = s.entry("connection".into()).or_default();
-        c.insert("type".into(), "802-11-wireless".to_variant());
+        c.entry("type".into()).or_insert("802-11-wireless".to_variant());
         c.insert("timestamp".into(), u64::from(n).to_variant());
         self.saved.borrow_mut().insert(path.clone(), s);
         self.export(&path, CONNECTION);
@@ -232,7 +255,10 @@ impl FakeNm {
             }
             "ActivateConnection" => {
                 inv.return_value(Some(&(p(ACTIVE_PATH),).to_variant()));
-                self.activate(text(0), text(2));
+                self.started.borrow_mut().push(text(0));
+                if text(1) == WIFI {
+                    self.activate(text(0), text(2));
+                }
             }
             "AddAndActivateConnection" => {
                 let path = self.store(bus::interfaces(&args.child_value(0)));
@@ -254,6 +280,28 @@ impl FakeNm {
                 self.saved.borrow_mut().insert(path.to_owned(), bus::interfaces(&args.child_value(0)));
                 inv.return_value(None);
                 self.emit(path, CONNECTION, "Updated", ().to_variant());
+            }
+            "Update2" => {
+                let mut s = bus::interfaces(&args.child_value(0));
+                // Without a password, the old one stays.
+                let old = self.saved.borrow()[path].clone();
+                if let (Some(new), Some(psk)) = (
+                    s.get_mut("802-11-wireless-security"),
+                    old.get("802-11-wireless-security").and_then(|x| x.get("psk")),
+                ) {
+                    new.entry("psk".into()).or_insert(psk.clone());
+                }
+                self.saved.borrow_mut().insert(path.to_owned(), s);
+                self.updates.borrow_mut().push((path.to_owned(), args.child_value(1).get().unwrap_or(0)));
+                inv.return_value(Some(&(bus::Props::new(),).to_variant()));
+                self.emit(path, CONNECTION, "Updated", ().to_variant());
+            }
+            "GetSecrets" => {
+                let s = self.saved.borrow()[path].clone();
+                let psk = s.get("802-11-wireless-security").and_then(|x| x.get("psk")).cloned();
+                let section = psk.map(|v| bus::Props::from([("psk".to_owned(), v)])).unwrap_or_default();
+                let all = Settings::from([("802-11-wireless-security".to_owned(), section)]);
+                inv.return_value(Some(&(all,).to_variant()));
             }
             "Delete" => {
                 inv.return_value(None);

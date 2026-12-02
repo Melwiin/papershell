@@ -5,6 +5,13 @@
 //!
 //! Refuses to run without those, so it can't touch your settings.
 
+#[path = "../../core/fake/bluez.rs"]
+#[allow(dead_code, unused_imports)]
+mod bluez;
+#[path = "../../core/fake/nm.rs"]
+#[allow(dead_code, unused_imports)]
+mod nm;
+
 use std::time::{Duration, Instant};
 
 use gtk::{gio, glib, prelude::*};
@@ -176,6 +183,196 @@ fn displays(app: &std::rc::Rc<App>) {
     wait_for("deleting", || profiles::load().unwrap().profiles.len() == 1);
 }
 
+/// Pictures of the pages, with PAPERSHELL_SHOTS=DIR.
+fn shot(app: &App, name: &str) {
+    let Some(dir) = std::env::var_os("PAPERSHELL_SHOTS") else { return };
+    app.window.set_default_size(1080, 1300);
+    app.window.present();
+    settle();
+    settle();
+    let child = app.window.child().expect("child");
+    let paintable = gtk::WidgetPaintable::new(Some(&child));
+    let snap = gtk::Snapshot::new();
+    paintable.snapshot(&snap, child.width() as f64, child.height() as f64);
+    let Some(node) = snap.to_node() else { return };
+    let texture = app.window.renderer().expect("renderer").render_texture(&node, None);
+    texture.save_to_png(std::path::Path::new(&dir).join(format!("{name}.png"))).expect("png");
+    app.window.set_visible(false);
+    settle();
+}
+
+/// Whether there's a visible row with this title.
+fn has_row(app: &App, title: &str) -> bool {
+    !find::<gtk::Widget>(&app.window, |w| w.has_css_class("set-row") && texts(w).split('|').next() == Some(title)).is_empty()
+}
+
+fn network(app: &std::rc::Rc<App>, fake: &std::rc::Rc<nm::FakeNm>) {
+    use papershell_core::network::profile;
+    fake.access_point(1, "Northwind", 92, 5180, 0x588);
+    fake.access_point(2, "Blue Door", 64, 5200, 0x488);
+    fake.access_point(3, "eduroam", 58, 5220, 0x288);
+    fake.password("Northwind", "paper and ink");
+    fake.password("Blue Door", "open sesame");
+    let saved = fake.remember("Northwind", Some("paper and ink"));
+    let cable = fake.cable();
+    let read = |p: &str| profile::read(&fake.saved.borrow()[p]).unwrap();
+    app.go(Page::Network);
+    wait_for("networks", || has_row(app, "Blue Door") && has_row(app, "Wired connection 1"));
+    assert!(texts(&row(app, "eduroam")).contains("User name"));
+    assert!(find::<gtk::Button>(&row(app, "eduroam"), |_| true).is_empty());
+
+    click(&row(app, "Show the network"), "OFF");
+    assert!(!file().network.show_in_bar);
+    click(&row(app, "Show the network"), "ON");
+    settle();
+
+    // A known one, a new one. ("Northwind" is listed twice: in range, and saved.)
+    let here = |name: &str| {
+        let all = find::<gtk::Widget>(&app.window, |w| w.has_css_class("set-row") && texts(w).split('|').next() == Some(name));
+        all.into_iter().find(|w| texts(w).contains("CONNECT") || texts(w).contains("CANCEL")).expect("in range")
+    };
+    click(&here("Northwind"), "CONNECT");
+    wait_for("Northwind", || texts(&here("Northwind")).contains("Connected"));
+    click(&here("Northwind"), "DISCONNECT");
+    wait_for("leaving", || !texts(&here("Northwind")).contains("Connected"));
+    click(&here("Blue Door"), "CONNECT");
+    let pw = || find::<gtk::Entry>(&app.window, |e| e.placeholder_text().as_deref() == Some("Password"));
+    wait_for("the field", || pw().len() == 1);
+    shot(app, "set-network-password");
+    type_in(&pw()[0], "");
+    assert!(texts(&app.window).contains("Enter the password."));
+    pw()[0].set_text("open sesame");
+    // New strengths don't disturb it.
+    fake.access_point(4, "Late", 20, 2412, 0x188);
+    settle();
+    assert_eq!(pw()[0].text(), "open sesame");
+    pw()[0].emit_activate();
+    wait_for("Blue Door", || fake.saved.borrow().len() == 3 && texts(&app.window).contains("Connected · WPA3"));
+    assert!(pw().is_empty());
+
+    // A hidden one.
+    fake.password("Cellar", "down there");
+    click(&row(app, "Hidden network"), "ADD");
+    click(&row(app, "Hidden network"), "CONNECT");
+    assert!(texts(&row(app, "Hidden network")).contains("Enter the name"));
+    let e = find::<gtk::Entry>(&row(app, "Hidden network"), |_| true);
+    e[0].set_text("Cellar");
+    type_in(&e[1], "down there");
+    wait_for("Cellar", || has_row(app, "Cellar") && texts(&row(app, "Cellar")).contains("In use"));
+
+    // Details of a saved one. Only Blue Door is in range and saved and unused: take Cellar.
+    click(&row(app, "Cellar"), "DETAILS");
+    let cellar = || fake.saved.borrow().iter().find(|(_, s)| s.get("802-11-wireless").is_some_and(|w| w.contains_key("hidden"))).map(|(p, _)| p.clone()).unwrap();
+    click(&row(app, "Connect by itself"), "OFF");
+    wait_for("saving", || !read(&cellar()).autoconnect);
+    wait_for("showing", || texts(&row(app, "Cellar")).contains("only when asked"));
+    click(&row(app, "Priority"), "+");
+    wait_for("priority", || read(&cellar()).priority == 1);
+    click(&row(app, "Metered"), "YES");
+    click(&row(app, "Hardware address"), "RANDOM");
+    wait_for("both", || read(&cellar()).metered == profile::Metered::Yes && read(&cellar()).random_mac);
+    click(&row(app, "Password"), "SHOW");
+    wait_for("the password", || texts(&row(app, "Password")).contains("down there"));
+    shot(app, "set-network-details");
+    click(&row(app, "Password"), "HIDE");
+    wait_for("hidden", || !texts(&app.window).contains("down there"));
+    assert!(saved != cellar());
+    click(&row(app, "Cellar"), "FORGET");
+    wait_for("forgotten", || !has_row(app, "Cellar") && !has_row(app, "Priority"));
+
+    // The cable: checked, tried, taken back, kept.
+    click(&row(app, "Wired connection 1"), "DETAILS");
+    assert!(!has_row(app, "Priority") && !has_row(app, "Password"));
+    click(&row(app, "Address"), "MANUAL");
+    wait_for("the fields", || find::<gtk::Entry>(&row(app, "Address"), |_| true).len() == 3);
+    let fields = || find::<gtk::Entry>(&row(app, "Address"), |_| true);
+    fields()[0].set_text("10.0.0.999");
+    click(&row(app, "Address"), "SAVE");
+    assert!(texts(&row(app, "Address")).contains("looks like 192.168.1.20/24") && fake.updates.borrow().iter().all(|(p, _)| *p != cable));
+    assert_eq!(fields()[0].text(), "10.0.0.999");
+    fields()[0].set_text("10.0.0.9/16");
+    fields()[1].set_text("10.0.0.1");
+    fields()[2].set_text("1.1.1.1, 9.9.9.9");
+    click(&row(app, "Address"), "SAVE");
+    wait_for("the question", || has_row(app, "Keep these addresses?"));
+    shot(app, "set-network-trial");
+    // Not for good yet, and started anew.
+    assert_eq!(fake.updates.borrow().last(), Some(&(cable.clone(), 2)));
+    assert_eq!(fake.started.borrow().last(), Some(&cable));
+    assert!(read(&cable).ipv4.manual);
+    click(&app.window, "REVERT");
+    wait_for("the old one", || !read(&cable).ipv4.manual && fake.updates.borrow().last() == Some(&(cable.clone(), 1)));
+    assert_eq!(fake.started.borrow().iter().filter(|p| **p == cable).count(), 2);
+    assert!(!has_row(app, "Keep these addresses?"));
+
+    click(&row(app, "Address"), "MANUAL");
+    wait_for("the fields", || fields().len() == 3);
+    fields()[0].set_text("10.0.0.9/16");
+    click(&row(app, "Address"), "SAVE");
+    wait_for("the question", || has_row(app, "Keep these addresses?"));
+    click(&app.window, "KEEP");
+    wait_for("keeping", || fake.updates.borrow().last() == Some(&(cable.clone(), 1)));
+    assert!(read(&cable).ipv4.manual);
+
+    click(&row(app, "Wi-Fi"), "OFF");
+    wait_for("off", || !has_row(app, "Hidden network"));
+    click(&row(app, "Wi-Fi"), "ON");
+    wait_for("on", || has_row(app, "Hidden network"));
+}
+
+fn bluetooth(app: &std::rc::Rc<App>, fake: &std::rc::Rc<bluez::FakeBluez>) {
+    use bluez::Manner;
+    use papershell_core::bluetooth::model::{ADAPTER, DEVICE};
+    let phones = fake.device(1, "Headphones", "audio-headset", true, None, Manner::Easy);
+    let pad = fake.device(2, "Pad", "input-gaming", true, None, Manner::Away);
+    app.go(Page::Bluetooth);
+    wait_for("devices", || has_row(app, "Headphones") && has_row(app, "Pad"));
+    click(&row(app, "When the computer starts"), "AS IT WAS");
+    click(&row(app, "Show Bluetooth"), "OFF");
+    settle();
+    click(&row(app, "Show how many devices are connected"), "OFF");
+    let c = file().bluetooth;
+    assert_eq!((c.start.as_str(), c.show_in_bar, c.show_count), ("last", false, false));
+    settle();
+
+    click(&row(app, "Visible to others"), "ON");
+    wait_for("visible", || fake.get::<bool>(bluez::HCI, ADAPTER, "Discoverable") == Some(true));
+    let e = find::<gtk::Entry>(&app.window, |e| e.text() == "desk");
+    type_in(&e[0], "paper desk");
+    wait_for("the name", || fake.get::<String>(bluez::HCI, ADAPTER, "Alias").as_deref() == Some("paper desk"));
+
+    click(&row(app, "Headphones"), "CONNECT");
+    wait_for("connected", || texts(&row(app, "Headphones")).contains("Connected"));
+    fake.battery(&phones, 64);
+    wait_for("battery", || texts(&row(app, "Headphones")).contains("Battery 64 %"));
+    click(&row(app, "Pad"), "CONNECT");
+    wait_for("failure", || texts(&row(app, "Pad")).contains("Out of reach"));
+    click(&row(app, "Headphones"), "DETAILS");
+    click(&row(app, "Connect by itself"), "OFF");
+    wait_for("trust", || fake.get::<bool>(&phones, DEVICE, "Trusted") == Some(false));
+    shot(app, "set-bluetooth");
+    let e = find::<gtk::Entry>(&app.window, |e| e.text() == "Headphones");
+    type_in(&e[0], "My phones");
+    wait_for("the name", || has_row(app, "My phones"));
+    click(&row(app, "Pad"), "DETAILS");
+    wait_for("one at a time", || find::<gtk::Button>(&app.window, |b| texts(b) == "FORGET").len() == 1);
+    click(&row(app, "Forget this device"), "FORGET");
+    wait_for("forgotten", || fake.tree.borrow().get(&pad).is_none() && !has_row(app, "Pad"));
+
+    click(&row(app, "Add a device"), "ADD DEVICE");
+    wait_for("looking", || fake.get::<bool>(bluez::HCI, ADAPTER, "Discovering") == Some(true));
+    fake.device(3, "Speaker", "audio-card", false, Some(-40), Manner::Easy);
+    wait_for("found", || has_row(app, "Speaker"));
+    click(&row(app, "Speaker"), "PAIR");
+    wait_for("paired", || texts(&row(app, "Speaker")).contains("Connected"));
+    // Leaving the page stops the search.
+    app.go(Page::About);
+    wait_for("not looking", || fake.get::<bool>(bluez::HCI, ADAPTER, "Discovering") == Some(false));
+    app.go(Page::Bluetooth);
+    click(&row(app, "Bluetooth"), "OFF");
+    wait_for("off", || has_row(app, "Bluetooth is off") && !has_row(app, "Name"));
+}
+
 fn file() -> Config {
     config::load().expect("config parses")
 }
@@ -189,6 +386,14 @@ fn every_control_writes_its_setting() {
         assert!(std::env::var(v).is_ok_and(|d| d.starts_with("/tmp/")), "{v} must point into /tmp");
     }
     simulate_screens();
+    // Never the real network: a bus of its own, with stand-ins on it.
+    let bus = nm::Bus::start();
+    // SAFETY: as above.
+    unsafe { std::env::set_var("DBUS_SYSTEM_BUS_ADDRESS", &bus.address) };
+    let fake_nm = nm::FakeNm::start(&bus.connect());
+    let fake_bluez = bluez::FakeBluez::start(&bus.connect(), true);
+    // The class, for a window rule while taking pictures.
+    glib::set_prgname(Some("papershell-shot"));
     gtk::init().unwrap();
     let gapp = gtk::Application::builder().flags(gio::ApplicationFlags::NON_UNIQUE).build();
     gapp.register(gio::Cancellable::NONE).unwrap();
@@ -203,6 +408,8 @@ fn every_control_writes_its_setting() {
     }
 
     displays(&app);
+    network(&app, &fake_nm);
+    bluetooth(&app, &fake_bluez);
 
     // ── Audio ──
     app.go(Page::Audio);

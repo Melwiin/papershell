@@ -56,7 +56,7 @@ fn speed(kbit: u32) -> String {
 }
 
 /// The bar cell. Click: panel, right click: Wi-Fi on and off.
-pub fn cell(net: &Rc<Network>, on_click: impl Fn(&gtk::Button) + 'static) -> gtk::Button {
+pub fn cell(net: &Rc<Network>, shown: impl Fn() -> bool + 'static, on_click: impl Fn(&gtk::Button) + 'static) -> gtk::Button {
     let b = gtk::Button::new();
     b.add_css_class("cell");
     b.add_css_class("status");
@@ -90,7 +90,7 @@ pub fn cell(net: &Rc<Network>, on_click: impl Fn(&gtk::Button) + 'static) -> gtk
         b.update_property(&[gtk::accessible::Property::Label(&label)]);
         alert.set_visible(trouble(st).is_some());
         set_class(&b, "on", connected(st));
-        b.set_visible(st.wifi.is_some() || !st.wired.is_empty());
+        b.set_visible(shown() && (st.wifi.is_some() || !st.wired.is_empty()));
     });
     b
 }
@@ -128,6 +128,7 @@ mod tests {
             speed: 1000,
             address: None,
             name: None,
+            connection: None,
         });
         assert_eq!(glyph(&st).0, WIRED);
         assert_eq!(trouble(&st), None);

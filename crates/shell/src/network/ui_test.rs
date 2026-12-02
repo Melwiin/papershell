@@ -74,6 +74,7 @@ fn network_panel() {
         Callbacks {
             typing: Box::new(move |on| t.set(on)),
             show: Box::new(move || s.set(s.get() + 1)),
+            settings: Box::new(|| {}),
             browse: Box::new(move |u| b.borrow_mut().push(u.to_owned())),
         },
     );

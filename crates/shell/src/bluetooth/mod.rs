@@ -3,12 +3,14 @@
 
 mod pairing;
 mod panel;
+pub mod start;
 #[cfg(test)]
 mod ui_test;
 
 use std::rc::Rc;
 
 use gtk::{gdk, prelude::*};
+use papershell_core::config::Bluetooth as Settings;
 use papershell_core::icon::Icon;
 use papershell_core::bluetooth::{Bluetooth, Kind, State};
 
@@ -47,7 +49,7 @@ fn label(st: &State) -> String {
 }
 
 /// The bar cell. Click: panel, right click: on and off.
-pub fn cell(bt: &Rc<Bluetooth>, on_click: impl Fn(&gtk::Button) + 'static) -> gtk::Button {
+pub fn cell(bt: &Rc<Bluetooth>, settings: impl Fn() -> Settings + 'static, on_click: impl Fn(&gtk::Button) + 'static) -> gtk::Button {
     let b = gtk::Button::new();
     b.add_css_class("cell");
     b.add_css_class("status");
@@ -84,9 +86,10 @@ pub fn cell(bt: &Rc<Bluetooth>, on_click: impl Fn(&gtk::Button) + 'static) -> gt
         icon.set(if st.on() { ON } else { OFF });
         let n = st.connected();
         count.set_text(&n.to_string());
-        count.set_visible(st.on() && n > 0);
+        let s = settings();
+        count.set_visible(st.on() && n > 0 && s.show_count);
         set_class(&b, "on", st.on());
-        b.set_visible(st.hardware);
+        b.set_visible(st.hardware && s.show_in_bar);
         b.update_property(&[gtk::accessible::Property::Label(&label(st))]);
     });
     b

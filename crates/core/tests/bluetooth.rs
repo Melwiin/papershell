@@ -119,6 +119,17 @@ fn bluetooth() {
     until("stopped", || st().device(&slow).unwrap().busy.is_none());
     assert_eq!(st().failed, None);
 
+    // Names, trust, being found.
+    bt.rename_device(&phones, "My phones");
+    bt.trust(&phones, false);
+    bt.rename("paper desk");
+    bt.set_visible(true);
+    until("the new names", || {
+        let (d, a) = (st().device(&phones).cloned().unwrap(), st().adapter.unwrap());
+        (d.name.as_str(), d.trusted, a.name.as_str(), a.visible) == ("My phones", false, "paper desk", true)
+    });
+    assert_eq!(st().device(&phones).unwrap().address, "00:00:00:00:00:01");
+
     bt.forget(&keys);
     until("forgotten", || st().device(&keys).is_none());
 

@@ -619,6 +619,9 @@ scale:hover slider {
 .net-entry placeholder,
 .net-entry > text > placeholder { color: {{muted}}; }
 
+.panel-foot { padding: 13px 20px; border-top: 1px solid {{line}}; color: {{muted}}; transition: color 100ms ease; }
+.panel-foot:hover { color: {{text}}; }
+
 /* ── Bluetooth ───────────────────────────────────────────────────── */
 .bt-icon { font-size: 14px; color: inherit; }
 .btn-solid:disabled { opacity: 0.4; }

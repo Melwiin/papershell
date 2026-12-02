@@ -118,6 +118,8 @@ pub struct Wired {
     pub speed: u32,
     pub address: Option<String>,
     pub name: Option<String>,
+    /// The saved connection in use.
+    pub connection: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -226,6 +228,15 @@ impl State {
         self.wired.iter().find(|w| w.link == Link::Connected)
     }
 
+    /// The device that uses a saved connection.
+    pub fn used_by(&self, connection: &str) -> Option<String> {
+        let wired = self.wired.iter().find(|w| w.connection.as_deref() == Some(connection)).map(|w| w.path.clone());
+        wired.or_else(|| {
+            let w = self.wifi.as_ref()?;
+            (w.active.as_ref()?.connection == connection).then(|| w.path.clone())
+        })
+    }
+
     pub fn network(&self, ssid: &[u8]) -> Option<&Network> {
         self.networks.iter().find(|n| n.ssid == ssid)
     }
@@ -298,7 +309,8 @@ pub fn read(t: &Tree, saved: &HashMap<String, Settings>, running: bool) -> State
             Some(1) if o.contains_key(WIRED) && !interface.starts_with("veth") => st.wired.push(Wired {
                 speed: get(&o[WIRED], "Speed").unwrap_or(0),
                 address: up.then(|| address(t, d)).flatten(),
-                name: active.and_then(|(a, _)| get(a, "Id")),
+                name: active.as_ref().and_then(|(a, _)| get(a, "Id")),
+                connection: active.and_then(|(a, _)| object(a, "Connection")),
                 path,
                 interface,
                 link,

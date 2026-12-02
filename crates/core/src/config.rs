@@ -20,6 +20,36 @@ pub struct Config {
     pub launcher: Launcher,
     pub notifications: Notifications,
     pub controller: Controller,
+    pub network: Network,
+    pub bluetooth: Bluetooth,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Network {
+    pub show_in_bar: bool,
+}
+
+impl Default for Network {
+    fn default() -> Self {
+        Network { show_in_bar: true }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Bluetooth {
+    pub show_in_bar: bool,
+    /// How many devices are connected.
+    pub show_count: bool,
+    /// When the computer starts: "on", "off" or "last" (as it was).
+    pub start: String,
+}
+
+impl Default for Bluetooth {
+    fn default() -> Self {
+        Bluetooth { show_in_bar: true, show_count: true, start: "on".into() }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -212,6 +242,8 @@ impl Default for Config {
             launcher: Launcher::default(),
             notifications: Notifications::default(),
             controller: Controller::default(),
+            network: Network::default(),
+            bluetooth: Bluetooth::default(),
         }
     }
 }
@@ -356,6 +388,16 @@ over_fullscreen = false
 # [[notifications.rule]]
 # app = "Spotify"
 # action = "hub"
+
+[network]
+show_in_bar = true
+
+[bluetooth]
+show_in_bar = true
+# Show how many devices are connected.
+show_count = true
+# When the computer starts: "on", "off" or "last" (as it was).
+start = "on"
 
 # PlayStation 5 controllers; see Settings → Input → Controller.
 # "system" leaves a part to the system and games.
@@ -557,6 +599,7 @@ mod tests {
         assert_eq!(c.launcher.web.len(), Launcher::default().web.len());
         assert_eq!(c.launcher.web[0].key, "g");
         assert_eq!(c.notifications, Notifications::default());
+        assert_eq!((c.network, c.bluetooth), (Network::default(), Bluetooth::default()));
         let r: Config = toml::from_str("[[notifications.rule]]\napp = \"x\"\naction = \"hub\"\n").unwrap();
         assert_eq!(r.notifications.rules[0].action, RuleAction::Hub);
     }

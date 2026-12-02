@@ -56,7 +56,7 @@ fn bluetooth_panel() {
     let app = gtk::Application::new(Some("dev.papershell.BluetoothTest"), gtk::gio::ApplicationFlags::NON_UNIQUE);
     app.register(gtk::gio::Cancellable::NONE).expect("app");
     let look = Look::new();
-    let panel = BluetoothPanel::new(&bt);
+    let panel = BluetoothPanel::new(&bt, || {});
     let ui = panel.widget.clone();
     let frame = Panel::new(&app, "bluetooth-test", 400, &ui);
     look.theme(Theme::Paper);
@@ -69,7 +69,7 @@ fn bluetooth_panel() {
     look.shot(&ui, "bt-1-start");
 
     // The cell.
-    let cell = super::cell(&bt, |_| {});
+    let cell = super::cell(&bt, Default::default, |_| {});
     assert!(gtk::prelude::WidgetExt::get_visible(&cell) && !cell.has_css_class("on"));
 
     let pairing = Pairing::new(&app, &bt, || Some(Rect { x: 0, y: 0, w: 1200, h: 900 }));

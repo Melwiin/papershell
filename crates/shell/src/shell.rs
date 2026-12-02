@@ -70,7 +70,7 @@ struct NetworkBits {
 impl NetworkBits {
     fn start(app: &gtk::Application, shell: &Weak<Shell>) -> Result<Self, glib::Error> {
         let ctl = Network::start(&papershell_core::bus::system()?);
-        let (w1, w2, w3) = (shell.clone(), shell.clone(), shell.clone());
+        let (w1, w2, w3, w4) = (shell.clone(), shell.clone(), shell.clone(), shell.clone());
         let ui = NetworkPanel::new(
             &ctl,
             crate::network::Callbacks {
@@ -83,6 +83,12 @@ impl NetworkBits {
                     if let Some(s) = w2.upgrade().filter(|s| s.network.as_ref().is_some_and(|n| !n.panel.is_open())) {
                         s.toggle_panel_named("network");
                     }
+                }),
+                settings: Box::new(move || {
+                    if let Some(s) = w4.upgrade() {
+                        s.close_panels();
+                    }
+                    util::open_settings(Some("network"));
                 }),
                 browse: Box::new(move |uri| {
                     if let Some(s) = w3.upgrade() {
@@ -131,7 +137,13 @@ struct BluetoothBits {
 impl BluetoothBits {
     fn start(app: &gtk::Application, shell: &Weak<Shell>) -> Result<Self, glib::Error> {
         let ctl = Bluetooth::start(&papershell_core::bus::system()?);
-        let ui = BluetoothPanel::new(&ctl);
+        let w = shell.clone();
+        let ui = BluetoothPanel::new(&ctl, move || {
+            if let Some(s) = w.upgrade() {
+                s.close_panels();
+            }
+            util::open_settings(Some("bluetooth"));
+        });
         let panel = Panel::new(app, "bluetooth", 400, &ui.widget);
         let u = Rc::downgrade(&ui);
         panel.connect_hide(move || {
@@ -307,6 +319,13 @@ impl Shell {
         );
         *shell.notifications.borrow_mut() = Some(center.clone());
 
+        if let Some(b) = &shell.bluetooth {
+            let w = Rc::downgrade(&shell);
+            crate::bluetooth::start::follow(&b.ctl, move || {
+                w.upgrade().map(|s| s.config.borrow().bluetooth.start.clone()).unwrap_or_default()
+            });
+        }
+
         // PlayStation 5 controllers.
         let weak = Rc::downgrade(&shell);
         *shell.controllers.borrow_mut() = Some(crate::controller::Controllers::start(move || {
@@ -340,7 +359,9 @@ impl Shell {
             let mut before: Vec<gtk::Widget> = Vec::new();
             if let Some(n) = &shell.network {
                 let weak = Rc::downgrade(&shell);
-                let cell = crate::network::cell(&n.ctl, move |b| {
+                let w = weak.clone();
+                let shown = move || w.upgrade().is_none_or(|s| s.config.borrow().network.show_in_bar);
+                let cell = crate::network::cell(&n.ctl, shown, move |b| {
                     if let Some(s) = weak.upgrade() {
                         s.toggle_network(panel::right_edge(b, mon_x));
                     }
@@ -350,7 +371,9 @@ impl Shell {
             }
             if let Some(bt) = &shell.bluetooth {
                 let weak = Rc::downgrade(&shell);
-                let cell = crate::bluetooth::cell(&bt.ctl, move |b| {
+                let w = weak.clone();
+                let settings = move || w.upgrade().map(|s| s.config.borrow().bluetooth.clone()).unwrap_or_default();
+                let cell = crate::bluetooth::cell(&bt.ctl, settings, move |b| {
                     if let Some(s) = weak.upgrade() {
                         s.toggle_bluetooth(panel::right_edge(b, mon_x));
                     }
@@ -872,6 +895,12 @@ impl Shell {
                 }
                 if let Some(c) = self.controllers.borrow().as_ref() {
                     c.refresh();
+                }
+                if let Some(n) = &self.network {
+                    n.ctl.poke();
+                }
+                if let Some(b) = &self.bluetooth {
+                    b.ctl.poke();
                 }
                 eprintln!("papershell: config reloaded");
             }

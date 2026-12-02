@@ -10,7 +10,7 @@ use papershell_core::bluetooth::{Bluetooth, Busy, Device, State};
 
 use super::glyph;
 use crate::display_cards::{mono, plain};
-use crate::parts::{OnOff, button, clear, hint, set_class};
+use crate::parts::{OnOff, button, footer, clear, hint, set_class};
 
 const LIST_HEIGHT: i32 = 300;
 
@@ -180,7 +180,7 @@ fn head(title: &str, end: &impl IsA<gtk::Widget>) -> gtk::Box {
 }
 
 impl BluetoothPanel {
-    pub fn new(bt: &Rc<Bluetooth>) -> Rc<Self> {
+    pub fn new(bt: &Rc<Bluetooth>, settings: impl Fn() + 'static) -> Rc<Self> {
         let widget = gtk::Box::new(gtk::Orientation::Vertical, 0);
         let main = gtk::Box::new(gtk::Orientation::Vertical, 14);
         main.add_css_class("section");
@@ -212,6 +212,7 @@ impl BluetoothPanel {
             let found = List::new();
             add.append(&found.scroller);
             widget.append(&add);
+            widget.append(&footer(settings));
             BluetoothPanel {
                 widget,
                 bt: bt.clone(),

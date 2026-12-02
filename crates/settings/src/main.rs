@@ -7,6 +7,7 @@
 //! shell, so those go through `papershell theme` / `papershell wallpaper set`.
 
 mod app;
+mod live;
 mod pages;
 mod shell;
 mod store;

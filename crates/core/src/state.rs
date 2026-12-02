@@ -13,6 +13,8 @@ pub struct State {
     pub theme: Theme,
     /// Chosen wallpaper per theme, per monitor (connector name → file).
     pub wallpapers: Wallpapers,
+    /// Was Bluetooth on, last time it was switched?
+    pub bluetooth_on: Option<bool>,
 }
 
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]

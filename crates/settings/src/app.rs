@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use gtk::{gdk, gio, glib, prelude::*};
 use papershell_core::config::Change;
+use papershell_core::icon::Icon;
 use papershell_core::state::{self, State};
 use papershell_core::{config, hotreload, theme};
 
@@ -36,6 +37,8 @@ pub struct App {
     /// The Displays page's draft.
     pub displays: Rc<pages::displays::Model>,
     pub controller: pages::controller::Model,
+    pub network: pages::network::Model,
+    pub bluetooth: pages::bluetooth::Model,
     /// Below the page: unsaved changes, or "keep these changes?".
     bar: gtk::Box,
     /// What the bar shows, so it's only rebuilt when that changes.
@@ -153,6 +156,8 @@ impl App {
             wallpaper_monitor: RefCell::default(),
             displays: pages::displays::Model::new(),
             controller: pages::controller::Model::new(),
+            network: Default::default(),
+            bluetooth: Default::default(),
             bar,
             bar_shows: RefCell::default(),
             watchers: RefCell::default(),
@@ -163,12 +168,12 @@ impl App {
             b.add_css_class("set-nav");
             b.set_cursor_from_name(Some("pointer"));
             let h = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-            let g = gtk::Label::new(Some(p.glyph()));
-            g.add_css_class("icon");
+            let g = Icon::new(p.glyph(), 18);
             let l = gtk::Label::new(Some(p.title()));
             l.set_xalign(0.0);
             l.set_hexpand(true);
-            let n = widgets::mono(&(i + 1).to_string());
+            // Ctrl+1 to Ctrl+9, then Ctrl+0.
+            let n = widgets::mono(&if i < 10 { ((i + 1) % 10).to_string() } else { String::new() });
             n.add_css_class("set-nav-key");
             h.append(&g);
             h.append(&l);
@@ -192,12 +197,16 @@ impl App {
             app.nav.borrow_mut().push((p, b));
         }
 
-        // Ctrl+1…9 switch pages.
+        // Ctrl+1…9 and 0 switch pages.
         let keys = gtk::EventControllerKey::new();
         keys.set_propagation_phase(gtk::PropagationPhase::Capture);
         let weak = Rc::downgrade(&app);
         keys.connect_key_pressed(move |_, key, _, mods| {
-            let digit = key.to_unicode().and_then(|c| c.to_digit(10)).unwrap_or(0) as usize;
+            let digit = match key.to_unicode().and_then(|c| c.to_digit(10)) {
+                Some(0) => 10,
+                Some(d) => d as usize,
+                None => 0,
+            };
             match (weak.upgrade(), mods.contains(gdk::ModifierType::CONTROL_MASK), digit) {
                 (Some(a), true, d) if (1..=Page::ALL.len()).contains(&d) => {
                     // Not there right now.
@@ -211,6 +220,16 @@ impl App {
             }
         });
         app.window.add_controller(keys);
+
+        // Addresses on trial don't outlive the window.
+        let weak = Rc::downgrade(&app);
+        app.window.connect_close_request(move |_| {
+            if let Some(a) = weak.upgrade() {
+                a.network.restore();
+                a.bluetooth.left();
+            }
+            glib::Propagation::Proceed
+        });
 
         app.apply_css();
         app.watch_files();
@@ -288,6 +307,9 @@ impl App {
         if p != self.page.get() {
             self.displays.refresh();
         }
+        if p != Page::Bluetooth {
+            self.bluetooth.left();
+        }
         self.page.set(p);
         for (q, b) in self.nav.borrow().iter() {
             if *q == p {
@@ -340,6 +362,10 @@ impl App {
     /// Keep a file monitor alive for as long as the window.
     pub fn add_watch(&self, w: Option<gio::FileMonitor>) {
         self.watchers.borrow_mut().extend(w);
+    }
+
+    pub fn scroll_top(&self) {
+        self.scroller.vadjustment().set_value(0.0);
     }
 
     pub fn page(&self) -> Page {

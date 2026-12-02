@@ -4,11 +4,14 @@
 mod about;
 mod appearance;
 mod audio;
+pub mod bluetooth;
 pub mod controller;
 pub mod displays;
 mod launcher;
+pub mod network;
 mod notifications;
 mod power;
+mod sound;
 mod workspaces;
 
 use std::rc::Rc;
@@ -29,11 +32,13 @@ pub enum Page {
     Audio,
     Power,
     About,
+    Network,
+    Bluetooth,
     Controller,
 }
 
 impl Page {
-    pub const ALL: [Page; 9] = [
+    pub const ALL: [Page; 11] = [
         Page::Appearance,
         Page::Displays,
         Page::Workspaces,
@@ -42,13 +47,18 @@ impl Page {
         Page::Audio,
         Page::Power,
         Page::About,
+        Page::Network,
+        Page::Bluetooth,
         Page::Controller,
     ];
 
-    /// Pages that belong together get a heading in the sidebar. These are only
-    /// there while the device is.
+    /// Pages that belong together get a heading in the sidebar, above the first.
     pub fn group(self) -> Option<&'static str> {
-        (self == Page::Controller).then_some("INPUT")
+        match self {
+            Page::Network => Some("CONNECTIONS"),
+            Page::Controller => Some("INPUT"),
+            _ => None,
+        }
     }
 
     pub fn parse(s: &str) -> Option<Page> {
@@ -65,6 +75,8 @@ impl Page {
             Page::Audio => "Audio",
             Page::Power => "Power",
             Page::About => "About",
+            Page::Network => "Network",
+            Page::Bluetooth => "Bluetooth",
             Page::Controller => "Controller",
         }
     }
@@ -78,6 +90,8 @@ impl Page {
             Page::Audio => "How the volume control in the bar behaves.",
             Page::Power => "What the power panel does.",
             Page::About => "Versions, files and the running shell.",
+            Page::Network => "Wi-Fi, saved networks and addresses.",
+            Page::Bluetooth => "Devices, pairing and how this computer appears.",
             Page::Controller => "Polling rate, light, vibration and triggers of your PlayStation 5 controller.",
         }
     }
@@ -91,6 +105,8 @@ impl Page {
             Page::Audio => "\u{f028}",
             Page::Power => "\u{f011}",
             Page::About => "\u{f05a}",
+            Page::Network => "\u{f1eb}",
+            Page::Bluetooth => "\u{f294}",
             Page::Controller => "\u{f11b}",
         }
     }
@@ -106,6 +122,8 @@ pub fn build(app: &Rc<App>, p: Page) -> Vec<gtk::Box> {
         Page::Audio => audio::build(app),
         Page::Power => power::build(app),
         Page::About => about::build(app),
+        Page::Network => network::build(app),
+        Page::Bluetooth => bluetooth::build(app),
         Page::Controller => controller::build(app),
     }
 }

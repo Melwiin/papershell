@@ -31,6 +31,7 @@ pub struct Bluetooth {
     starting: Cell<bool>,
     /// Switch on as soon as there's an adapter.
     wanted: Cell<bool>,
+    started_here: Cell<bool>,
     busy: RefCell<HashMap<String, Busy>>,
     /// Stopped by the user; what goes wrong then is no failure.
     stopped: RefCell<Vec<String>>,
@@ -69,6 +70,7 @@ impl Bluetooth {
                 hardware: Box::new(hardware),
                 starting: Cell::new(false),
                 wanted: Cell::new(false),
+                started_here: Cell::new(false),
                 busy: RefCell::default(),
                 stopped: RefCell::default(),
                 failed: RefCell::default(),
@@ -140,6 +142,7 @@ impl Bluetooth {
         if self.starting.replace(true) {
             return;
         }
+        self.started_here.set(true);
         *self.problem.borrow_mut() = None;
         self.update();
         let me = self.clone();
@@ -164,6 +167,11 @@ impl Bluetooth {
         });
     }
 
+    /// The service was started from here, by hand.
+    pub fn started_here(&self) -> bool {
+        self.started_here.get()
+    }
+
     pub fn set_on(self: &Rc<Self>, on: bool) {
         let Some(a) = self.state.borrow().adapter.clone() else { return };
         *self.problem.borrow_mut() = None;
@@ -186,6 +194,49 @@ impl Bluetooth {
                 me.update();
             }
         });
+    }
+
+    /// Tell listeners again, though nothing changed (a setting of ours did).
+    pub fn poke(&self) {
+        let st = self.state();
+        let all = self.listeners.borrow().clone();
+        for f in all {
+            f(&st);
+        }
+    }
+
+    fn set(self: &Rc<Self>, path: &str, interface: &'static str, property: &'static str, value: glib::Variant) {
+        let (me, path) = (self.clone(), path.to_owned());
+        glib::spawn_future_local(async move {
+            if let Err(e) = me.objects.set(&path, interface, property, &value).await {
+                *me.problem.borrow_mut() = explain(&error_name(&e), &bus::message(&e));
+                me.update();
+            }
+        });
+    }
+
+    /// The computer's name, as others see it. Empty: its host name.
+    pub fn rename(self: &Rc<Self>, name: &str) {
+        if let Some(a) = self.state().adapter {
+            self.set(&a.path, ADAPTER, "Alias", name.trim().to_variant());
+        }
+    }
+
+    /// Let others find this computer (BlueZ ends it after three minutes).
+    pub fn set_visible(self: &Rc<Self>, on: bool) {
+        if let Some(a) = self.state().adapter {
+            self.set(&a.path, ADAPTER, "Discoverable", on.to_variant());
+        }
+    }
+
+    /// Empty: the device's own name.
+    pub fn rename_device(self: &Rc<Self>, path: &str, name: &str) {
+        self.set(path, DEVICE, "Alias", name.trim().to_variant());
+    }
+
+    /// May the device connect by itself?
+    pub fn trust(self: &Rc<Self>, path: &str, on: bool) {
+        self.set(path, DEVICE, "Trusted", on.to_variant());
     }
 
     /// Look for new devices, or stop. Ends by itself when this program does.

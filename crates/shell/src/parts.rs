@@ -30,6 +30,15 @@ pub fn hint(text: &str) -> gtk::Label {
     l
 }
 
+/// The way to the settings, at the bottom of a panel.
+pub fn footer(f: impl Fn() + 'static) -> gtk::Button {
+    let b = button("SETTINGS", "panel-foot", f);
+    if let Some(l) = b.child() {
+        l.set_halign(gtk::Align::Center);
+    }
+    b
+}
+
 /// [ ON | OFF ]
 pub struct OnOff {
     pub widget: gtk::Box,

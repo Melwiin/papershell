@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use nm::{Bus, FakeNm, until};
 use papershell_core::network::agent::{self, Request};
-use papershell_core::network::{Link, Network, Security};
+use papershell_core::network::{Link, Network, Security, profile};
 
 // One test, so everything shares one main loop.
 #[test]
@@ -105,6 +105,34 @@ fn network() {
     net.join(b"Attic", Some("new lock"));
     until("Attic", || st().network(b"Attic").unwrap().link == Link::Connected);
     assert!(asked.borrow().is_empty());
+
+    // Change a saved one; the password stays.
+    let path = st().network(b"Attic").unwrap().saved.clone().unwrap();
+    let mut p = profile::read(&net.saved(&path).unwrap()).unwrap();
+    assert!(p.autoconnect && p.has_password);
+    p.autoconnect = false;
+    let s = profile::write(&net.saved(&path).unwrap(), &p);
+    let done = Rc::new(RefCell::new(None));
+    let (n, d) = (net.clone(), done.clone());
+    gtk::glib::spawn_future_local(async move {
+        let a = n.change(&path, s, true).await;
+        let b = n.password(&path).await;
+        *d.borrow_mut() = Some((a, b));
+    });
+    until("the change", || done.borrow().is_some());
+    assert_eq!(done.borrow_mut().take(), Some((Ok(()), Ok("new lock".to_owned()))));
+    until("told", || st().saved.iter().any(|s| s.name == "Attic" && !s.autoconnect));
+
+    // The cable's own connection.
+    let cable = fake.cable();
+    until("the cable", || st().used_by(&cable).is_some());
+
+    // One that hides its name.
+    fake.password("Cellar", "down there");
+    net.join_hidden("Cellar", Security::Psk, "down there");
+    until("Cellar", || st().saved.iter().any(|s| s.name == "Cellar") && st().wifi.unwrap().link == Link::Connected);
+    net.leave();
+    until("left", || st().wifi.unwrap().link == Link::Disconnected);
 
     // Radio off and on.
     net.set_wifi(false);

@@ -58,6 +58,8 @@ pub enum Busy {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Device {
     pub path: String,
+    /// "AA:BB:CC:DD:EE:FF"
+    pub address: String,
     pub name: String,
     pub kind: Kind,
     pub paired: bool,
@@ -76,6 +78,8 @@ pub struct Adapter {
     pub name: String,
     pub on: bool,
     pub searching: bool,
+    /// Others can find this computer.
+    pub visible: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -112,6 +116,7 @@ impl State {
 fn device(path: &str, d: &Props, battery: Option<&Props>, busy: &HashMap<String, Busy>) -> Device {
     Device {
         path: path.to_owned(),
+        address: get(d, "Address").unwrap_or_default(),
         name: get(d, "Alias").or_else(|| get(d, "Name")).unwrap_or_default(),
         kind: Kind::read(&get::<String>(d, "Icon").unwrap_or_default()),
         paired: get(d, "Paired").unwrap_or(false),
@@ -134,6 +139,7 @@ pub fn read(t: &Tree, busy: &HashMap<String, Busy>, running: bool) -> State {
         name: get(a, "Alias").unwrap_or_default(),
         on: get(a, "Powered").unwrap_or(false),
         searching: get(a, "Discovering").unwrap_or(false),
+        visible: get(a, "Discoverable").unwrap_or(false),
     });
     for (path, o) in t {
         let Some(d) = o.get(DEVICE) else { continue };

@@ -15,7 +15,7 @@ use papershell_core::network::{Connectivity, Link, Network, Security, State};
 use super::{WIFI, WIRED, connected, speed, trouble};
 use crate::audio::Meter;
 use crate::display_cards::{mono, plain};
-use crate::parts::{OnOff, button, clear, hint, set_class};
+use crate::parts::{OnOff, button, clear, footer, hint, set_class};
 
 const LOCK: &str = "\u{f033e}";
 const LIST_HEIGHT: i32 = 396;
@@ -26,6 +26,8 @@ pub struct Callbacks {
     pub typing: Box<dyn Fn(bool)>,
     /// Show the panel: NetworkManager wants a password.
     pub show: Box<dyn Fn()>,
+    /// Open the settings.
+    pub settings: Box<dyn Fn()>,
     /// Open a web page.
     pub browse: Box<dyn Fn(&str)>,
 }
@@ -169,6 +171,12 @@ impl NetworkPanel {
             scanner: RefCell::default(),
             is_open: Cell::new(false),
         });
+        let weak = Rc::downgrade(&p);
+        p.widget.append(&footer(move || {
+            if let Some(p) = weak.upgrade() {
+                (p.call.settings)();
+            }
+        }));
         let weak = Rc::downgrade(&p);
         net.connect(move |st| {
             if let Some(p) = weak.upgrade() {
