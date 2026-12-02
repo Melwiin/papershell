@@ -107,8 +107,15 @@ impl App {
         head.append(&widgets::text("Settings", "set-side-title"));
         side.append(&head);
         let list = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        list.set_vexpand(true);
-        side.append(&list);
+        list.add_css_class("set-nav-list");
+        side.append(
+            &gtk::ScrolledWindow::builder()
+                .hscrollbar_policy(gtk::PolicyType::Never)
+                .vscrollbar_policy(gtk::PolicyType::External)
+                .vexpand(true)
+                .child(&list)
+                .build(),
+        );
         let foot = gtk::Box::new(gtk::Orientation::Horizontal, 10);
         foot.add_css_class("set-side-foot");
         let status_dot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
@@ -163,7 +170,8 @@ impl App {
             watchers: RefCell::default(),
         });
 
-        for (i, p) in Page::ALL.into_iter().enumerate() {
+        let mut group = "";
+        for p in Page::ALL {
             let b = gtk::Button::new();
             b.add_css_class("set-nav");
             b.set_cursor_from_name(Some("pointer"));
@@ -172,8 +180,7 @@ impl App {
             let l = gtk::Label::new(Some(p.title()));
             l.set_xalign(0.0);
             l.set_hexpand(true);
-            // Ctrl+1 to Ctrl+9, then Ctrl+0.
-            let n = widgets::mono(&if i < 10 { ((i + 1) % 10).to_string() } else { String::new() });
+            let n = widgets::mono(&p.digit().map(|d| d.to_string()).unwrap_or_default());
             n.add_css_class("set-nav-key");
             h.append(&g);
             h.append(&l);
@@ -185,12 +192,16 @@ impl App {
                     a.go(p);
                 }
             });
-            if let Some(title) = p.group() {
-                let t = widgets::mono(title);
+            if p.group() != group {
+                group = p.group();
+                let t = widgets::mono(group);
                 t.add_css_class("section-title");
                 t.add_css_class("set-nav-group");
                 t.set_xalign(0.0);
-                b.bind_property("visible", &t, "visible").sync_create().build();
+                // Goes with the only page in it.
+                if Page::ALL.into_iter().filter(|q| q.group() == group).count() == 1 {
+                    b.bind_property("visible", &t, "visible").sync_create().build();
+                }
                 list.append(&t);
             }
             list.append(&b);
@@ -202,18 +213,11 @@ impl App {
         keys.set_propagation_phase(gtk::PropagationPhase::Capture);
         let weak = Rc::downgrade(&app);
         keys.connect_key_pressed(move |_, key, _, mods| {
-            let digit = match key.to_unicode().and_then(|c| c.to_digit(10)) {
-                Some(0) => 10,
-                Some(d) => d as usize,
-                None => 0,
-            };
-            match (weak.upgrade(), mods.contains(gdk::ModifierType::CONTROL_MASK), digit) {
-                (Some(a), true, d) if (1..=Page::ALL.len()).contains(&d) => {
-                    // Not there right now.
-                    if !a.nav.borrow().get(d - 1).is_some_and(|(_, b)| b.is_visible()) {
-                        return glib::Propagation::Stop;
-                    }
-                    a.go(Page::ALL[d - 1]);
+            let digit = key.to_unicode().and_then(|c| c.to_digit(10));
+            let page = Page::ALL.into_iter().find(|p| digit.is_some() && p.digit() == digit);
+            match (weak.upgrade(), mods.contains(gdk::ModifierType::CONTROL_MASK), page) {
+                (Some(a), true, Some(p)) => {
+                    a.go(p);
                     glib::Propagation::Stop
                 }
                 _ => glib::Propagation::Proceed,

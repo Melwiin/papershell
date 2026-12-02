@@ -14,12 +14,17 @@ use crate::parts::set_class;
 pub use panel::{Callbacks, NetworkPanel};
 
 const WIRED: &str = "\u{f0200}";
+const HOTSPOT: &str = "\u{f0003}";
+const VPN: &str = "\u{f0582}";
 const WIFI_OFF: &str = "\u{f092d}";
 /// Weak to strong.
 const WIFI: [&str; 5] = ["\u{f092f}", "\u{f091f}", "\u{f0922}", "\u{f0925}", "\u{f0928}"];
 
 /// What the cell shows, and how to say it.
 fn glyph(st: &State) -> (&'static str, String) {
+    if let Some(h) = st.hotspot.as_ref().filter(|h| h.link == Link::Connected) {
+        return (HOTSPOT, format!("Network: hotspot {}", h.hotspot.name));
+    }
     if let Some(w) = st.cable() {
         return (WIRED, format!("Network: wired, {}", speed(w.speed * 1000)));
     }
@@ -98,7 +103,7 @@ pub fn cell(net: &Rc<Network>, shown: impl Fn() -> bool + 'static, on_click: imp
 #[cfg(test)]
 mod tests {
     use super::*;
-    use papershell_core::network::model::{Wifi, Wired};
+    use papershell_core::network::model::{OwnNetwork, Wifi, Wired};
 
     #[test]
     fn speeds() {
@@ -119,6 +124,10 @@ mod tests {
         };
         let mut st = State { running: true, wifi: Some(wifi(Link::Unavailable)), ..State::default() };
         assert_eq!(glyph(&st).0, WIFI_OFF);
+        let own = papershell_core::network::hotspot::Hotspot { name: "desk".into(), fast: false };
+        st.hotspot = Some(OwnNetwork { path: String::new(), hotspot: own, link: Link::Connected });
+        assert_eq!(glyph(&st).0, HOTSPOT);
+        st.hotspot = None;
         st.wifi_on = true;
         assert_eq!(glyph(&st).0, WIFI[0]);
         st.wired.push(Wired {

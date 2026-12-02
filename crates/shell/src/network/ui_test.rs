@@ -178,6 +178,53 @@ fn network_panel() {
     find::<gtk::Button>(&ui.root, &|b| texts(b) == "SIGN IN")[0].emit_clicked();
     assert_eq!(*pages.borrow(), ["http://example.org"]);
 
+    // Sharing: a code for the network in use.
+    fake.set("/org/freedesktop/NetworkManager", "org.freedesktop.NetworkManager", vec![("Connectivity", 4u32.to_variant())]);
+    let codes = || find::<gtk::Widget>(&ui.root, &|w| w.is::<papershell_core::qr::Code>()).len();
+    ui.click_row("Northwind");
+    until("Northwind", || texts(&ui.row("Northwind")).contains("CONNECTED"));
+    ui.click_row("Northwind");
+    ui.click("Northwind", "QR CODE");
+    until("the code", || codes() == 1);
+    ui.look.shot(&ui.root, "8-share");
+    ui.click_row("Northwind");
+    assert_eq!(codes(), 0);
+
+    // The hotspot takes Wi-Fi over.
+    let on_off = |section: &str, label: &str| {
+        let s = find::<gtk::Box>(&ui.root, &|b| b.has_css_class("section") && texts(b).starts_with(section)).pop().expect("section");
+        find::<gtk::Button>(&s, &|b| texts(b) == label)[0].emit_clicked();
+        settle(100);
+    };
+    on_off("HOTSPOT", "ON");
+    until("the hotspot", || texts(&ui.root).contains("is open."));
+    assert!(!texts(&ui.row("Northwind")).contains("CONNECTED"));
+    on_off("HOTSPOT", "QR CODE");
+    until("its code", || codes() == 1);
+    // The panel made room for it.
+    let w = ui.root.root().and_downcast::<gtk::Window>().unwrap();
+    until("room", || w.height() >= w.child().unwrap().measure(gtk::Orientation::Vertical, 400).1);
+    ui.look.shot(&ui.root, "9-hotspot");
+    on_off("HOTSPOT", "OFF");
+    until("closed", || texts(&ui.root).contains("Shares your connection"));
+    assert_eq!(codes(), 0);
+
+    // VPNs: only there when there are any.
+    assert!(!texts(&ui.root).contains("VPN"));
+    fake.vpn("Office", false);
+    fake.vpn("Club", true);
+    until("the VPNs", || net.state().vpns.len() == 2);
+    settle(150);
+    let vpn = |name: &str, label: &str| {
+        let l = find::<gtk::Box>(&ui.root, &|b| b.has_css_class("net-vpn") && texts(b).starts_with(name)).pop().expect("vpn");
+        find::<gtk::Button>(&l, &|b| texts(b) == label)[0].emit_clicked();
+    };
+    vpn("Office", "ON");
+    until("connected", || net.state().vpns.iter().any(|v| v.link == Link::Connected));
+    vpn("Club", "ON");
+    until("failure", || texts(&ui.root).contains("isn't stored"));
+    ui.look.shot(&ui.root, "10-vpn");
+
     // Off.
     find::<gtk::Button>(&ui.root, &|b| texts(b) == "OFF")[0].emit_clicked();
     until("off", || texts(&ui.root).contains("Wi-Fi is off."));

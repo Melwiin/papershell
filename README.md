@@ -25,7 +25,7 @@ There are two themes, **Paper** (light) and **Ink** (dark). One switch changes t
 
 - **Workspaces** with any labels you like, numbered per monitor or across all of them.
 - **Audio:** scroll to change the volume; click for outputs, inputs and every app's own volume.
-- **Network:** the connection at a glance; click for Wi-Fi networks, right-click to switch Wi-Fi off and on. Needs NetworkManager.
+- **Network:** the connection at a glance; click for Wi-Fi networks, right-click to switch Wi-Fi off and on. Hotspot, VPN switches and QR codes for sharing. Needs NetworkManager (and dnsmasq for the hotspot).
 - **Bluetooth:** devices with their battery; click to connect, pair and forget, right-click to switch it off and on. Needs BlueZ.
 - **Session:** lock, suspend, log out, reboot, shut down. Anything you can't undo asks twice.
 - Fullscreen apps cover the bar.

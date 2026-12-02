@@ -7,13 +7,16 @@ use std::time::{Duration, Instant};
 use gtk::{glib, prelude::*};
 use papershell_core::config::Change;
 use papershell_core::network::model::{Network as Found, Saved, Settings, band};
+use papershell_core::network::hotspot::{self, Hotspot};
 use papershell_core::network::profile::{self, Ipv4, Metered, Profile, split_dns};
 use papershell_core::network::{Link, Network, Security, State};
+
+use papershell_core::qr;
 
 use super::Page;
 use crate::app::App;
 use crate::live::Live;
-use crate::widgets::{button, choices, mono, row, section, segmented, stepper, text, toggle, wide_row};
+use crate::widgets::{button, choices, field, mono, row, section, segmented, stepper, text, toggle, wide_row};
 
 const WIFI: &str = "802-11-wireless";
 const WIRED: &str = "802-3-ethernet";
@@ -45,12 +48,21 @@ pub struct Model {
     wrong: RefCell<Option<&'static str>>,
     password: RefCell<Option<String>>,
     trial: RefCell<Option<Trial>>,
+    /// A QR code that's shown: of which connection, and its text.
+    code: RefCell<Option<(String, String)>>,
+    /// The hotspot's password, looked up.
+    hotspot_password: RefCell<Option<String>>,
     scanning: Cell<bool>,
 }
 
 impl Model {
     fn state(&self) -> State {
         self.net.get().and_then(|n| n.as_ref()).map(|n| n.state()).unwrap_or_default()
+    }
+
+    #[cfg(test)]
+    pub fn state_now(&self) -> State {
+        self.state()
     }
 
     /// Starts listening the first time.
@@ -170,7 +182,7 @@ pub fn build(app: &Rc<App>) -> Vec<gtk::Box> {
         ),
         part(
             "SAVED NETWORKS",
-            |s| s.saved.iter().any(|c| c.kind == WIFI),
+            |s| s.saved.iter().any(|c| c.kind == WIFI && !c.hotspot),
             vec![slot(|m, s| saved_key(m, s, WIFI), |a, s, b| saved(a, s, b, WIFI))],
         ),
         part(
@@ -178,6 +190,15 @@ pub fn build(app: &Rc<App>) -> Vec<gtk::Box> {
             |s| s.saved.iter().any(|c| c.kind == WIRED),
             vec![slot(|m, s| saved_key(m, s, WIRED), |a, s, b| saved(a, s, b, WIRED))],
         ),
+        part(
+            "HOTSPOT",
+            |s| s.wifi.is_some() && s.wifi_on,
+            vec![
+                slot(|m, s| format!("{:?} {:?} {:?}", s.hotspot.as_ref().map(|h| h.link), hotspot_failure(s), m.code.borrow()), hotspot_switch),
+                slot(|m, s| format!("{:?} {:?}", s.hotspot.as_ref().map(|h| (&h.path, &h.hotspot)), m.hotspot_password.borrow()), hotspot_fields),
+            ],
+        ),
+        part("VPN", |s| !s.vpns.is_empty(), vec![slot(|_, s| format!("{:?} {:?}", s.vpns, s.vpn_failed), vpns)]),
         section("IN THE BAR", &[row("Show the network", "", &shown)]),
     ]
 }
@@ -471,13 +492,13 @@ fn hidden(app: &Rc<App>, st: &State, b: &gtk::Box) {
 // ───────────────────────────── Saved connections ─────────────────────────────
 
 fn saved_key(m: &Model, st: &State, kind: &str) -> String {
-    let list: Vec<_> = st.saved.iter().filter(|c| c.kind == kind).map(|c| (c, st.used_by(&c.path).is_some())).collect();
+    let list: Vec<_> = st.saved.iter().filter(|c| c.kind == kind && !c.hotspot).map(|c| (c, st.used_by(&c.path).is_some())).collect();
     let open = m.open.borrow().clone().filter(|p| list.iter().any(|(c, _)| c.path == *p));
     let detail = open.map(|p| {
         let profile = m.net.get().and_then(|n| n.as_ref()).and_then(|n| n.saved(&p)).and_then(|s| profile::read(&s));
         // Of the draft, only what decides which fields there are.
         let manual = m.draft.borrow().as_ref().map(|d| d.manual);
-        (p, profile, manual, *m.wrong.borrow(), m.password.borrow().clone())
+        (p, profile, manual, *m.wrong.borrow(), m.password.borrow().clone(), m.code.borrow().clone())
     });
     format!("{list:?} {detail:?}")
 }
@@ -493,7 +514,7 @@ fn when(seconds: u64) -> String {
 }
 
 fn saved(app: &Rc<App>, st: &State, b: &gtk::Box, kind: &str) {
-    for c in st.saved.iter().filter(|c| c.kind == kind) {
+    for c in st.saved.iter().filter(|c| c.kind == kind && !c.hotspot) {
         let used = st.used_by(&c.path).is_some();
         let open = app.network.open.borrow().as_ref() == Some(&c.path);
         let mut list = Vec::new();
@@ -508,6 +529,7 @@ fn saved(app: &Rc<App>, st: &State, b: &gtk::Box, kind: &str) {
             m.draft.take();
             m.wrong.take();
             m.password.take();
+            m.code.take();
         })));
         let mut about = vec![if used { "In use".to_owned() } else { when(c.last_used) }];
         if !c.autoconnect {
@@ -589,6 +611,10 @@ fn details(app: &Rc<App>, c: &Saved, b: &gtk::Box) {
             }
             right.append(&show);
             b.append(&indented(row("Password", "", &right)));
+        }
+        if p.has_password || p.open {
+            let hidden = p.hidden;
+            b.append(&indented(share(app, &c.path, &c.name, p.has_password, hidden)));
         }
     }
     let metered = segmented(
@@ -707,6 +733,174 @@ fn save_address(app: &Rc<App>, net: &Rc<Network>, path: &str) {
         }
         a.network.live.refresh();
     });
+}
+
+// ───────────────────────────── QR code, hotspot, VPN ─────────────────────────────
+
+/// A row with the code others can join with.
+fn share(app: &Rc<App>, path: &str, name: &str, password: bool, hidden: bool) -> gtk::Widget {
+    let shown = app.network.code.borrow().as_ref().filter(|(p, _)| p == path).map(|(_, t)| t.clone());
+    let (path, ssid) = (path.to_owned(), name.to_owned());
+    let b = button(if shown.is_some() { "HIDE" } else { "SHOW" }, "btn-outline", act(app, move |a, n| {
+        if a.network.code.borrow_mut().take().is_some_and(|(p, _)| p == path) {
+            return;
+        }
+        let (weak, n, path, ssid) = (Rc::downgrade(a), n.clone(), path.clone(), ssid.clone());
+        glib::spawn_future_local(async move {
+            let r = if password { n.password(&path).await.map(Some) } else { Ok(None) };
+            let Some(a) = weak.upgrade() else { return };
+            match r {
+                Ok(p) => *a.network.code.borrow_mut() = Some((path, qr::wifi(&ssid, p.as_deref(), hidden))),
+                Err(e) => a.complain(&e),
+            }
+            a.network.live.refresh();
+        });
+    }));
+    let about = "Scan it with a phone's camera to join.";
+    match shown.and_then(|t| qr::Code::new(&t, 5, &format!("QR code to join {name}"))) {
+        None => row("QR code", about, &b),
+        Some(code) => {
+            let v = gtk::Box::new(gtk::Orientation::Vertical, 12);
+            v.append(&row("QR code", about, &b));
+            code.set_margin_bottom(18);
+            v.append(&code);
+            v.upcast()
+        }
+    }
+}
+
+fn hotspot_failure(st: &State) -> Option<String> {
+    let (ssid, why) = st.failed.as_ref()?;
+    let own = st.hotspot.as_ref()?;
+    (own.hotspot.name.as_bytes() == ssid.as_slice()).then(|| why.clone())
+}
+
+fn hotspot_switch(app: &Rc<App>, st: &State, b: &gtk::Box) {
+    let link = st.hotspot.as_ref().map_or(Link::Disconnected, |h| h.link);
+    let weak = Rc::downgrade(app);
+    let t = toggle(link != Link::Disconnected, move |on| {
+        if let Some(n) = weak.upgrade().and_then(|a| a.network.net(&a)) {
+            if on { n.start_hotspot() } else { n.leave() }
+        }
+    });
+    let about = match link {
+        Link::Connecting => "Starting…".to_owned(),
+        Link::Connected => "Others can join it now.".to_owned(),
+        _ => hotspot_failure(st).unwrap_or_else(|| "Shares this computer's connection. While it's on, Wi-Fi can't be in another network.".into()),
+    };
+    b.append(&row("Hotspot", &about, &t));
+    if let Some(h) = st.hotspot.as_ref().filter(|_| link == Link::Connected) {
+        b.append(&share(app, &h.path, &h.hotspot.name, true, false));
+    }
+}
+
+/// Save the hotspot. Says what's wrong, if something is.
+fn set_hotspot(app: &Rc<App>, f: impl FnOnce(&mut Hotspot), password: Option<&str>) -> Result<(), String> {
+    let Some(net) = app.network.net(app) else { return Ok(()) };
+    let mut h = net.state().hotspot.map(|h| h.hotspot).unwrap_or_else(|| Hotspot { name: hotspot::default_name(), fast: false });
+    f(&mut h);
+    if let Some(why) = hotspot::complain(&h.name, password.unwrap_or("long enough")) {
+        return Err(why.to_owned());
+    }
+    let (weak, password) = (Rc::downgrade(app), password.map(str::to_owned));
+    glib::spawn_future_local(async move {
+        let r = net.set_hotspot(&h, password.as_deref()).await;
+        let Some(a) = weak.upgrade() else { return };
+        a.network.code.take();
+        if password.is_some() && a.network.hotspot_password.borrow().is_some() {
+            *a.network.hotspot_password.borrow_mut() = password;
+        }
+        if let Err(e) = r {
+            a.complain(&format!("That couldn't be saved: {e}"));
+        }
+        a.network.live.refresh();
+    });
+    Ok(())
+}
+
+fn hotspot_fields(app: &Rc<App>, st: &State, b: &gtk::Box) {
+    let own = st.hotspot.as_ref();
+    let now = own.map(|h| h.hotspot.clone()).unwrap_or_else(|| Hotspot { name: hotspot::default_name(), fast: false });
+    let weak = Rc::downgrade(app);
+    let name = field(&now.name, "", move |v| match weak.upgrade() {
+        Some(a) => set_hotspot(&a, |h| h.name = v.trim().to_owned(), None),
+        None => Ok(()),
+    });
+    name.set_width_request(280);
+    b.append(&row("Name", "", &name));
+
+    let known = app.network.hotspot_password.borrow().clone();
+    let right = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    match (&known, own) {
+        (Some(k), _) => {
+            let weak = Rc::downgrade(app);
+            let e = field(k, "", move |v| match weak.upgrade() {
+                Some(a) => set_hotspot(&a, |_| {}, Some(v)),
+                None => Ok(()),
+            });
+            e.set_width_request(200);
+            right.append(&e);
+            right.append(&button("HIDE", "btn-outline", act(app, |a, _| {
+                a.network.hotspot_password.take();
+            })));
+        }
+        (None, Some(h)) => {
+            let path = h.path.clone();
+            right.append(&button("SHOW", "btn-outline", act(app, move |a, n| {
+                let (weak, n, path) = (Rc::downgrade(a), n.clone(), path.clone());
+                glib::spawn_future_local(async move {
+                    let r = n.password(&path).await;
+                    let Some(a) = weak.upgrade() else { return };
+                    match r {
+                        Ok(p) => *a.network.hotspot_password.borrow_mut() = Some(p),
+                        Err(e) => a.complain(&e),
+                    }
+                    a.network.live.refresh();
+                });
+            })));
+        }
+        (None, None) => {}
+    }
+    let about = if own.is_some() { "Show it to change it." } else { "Made up the first time you start it." };
+    b.append(&row("Password", about, &right));
+
+    let weak = Rc::downgrade(app);
+    let band = segmented(&choices(&[("bg", "2.4 GHZ"), ("a", "5 GHZ")]), if now.fast { "a" } else { "bg" }, move |v| {
+        if let Some(a) = weak.upgrade() {
+            if let Err(e) = set_hotspot(&a, |h| h.fast = v == "a", None) {
+                a.complain(&e);
+            }
+        }
+    });
+    b.append(&row("Band", "5 GHz is faster, but many cards can't open a network there.", &band));
+}
+
+fn vpns(app: &Rc<App>, st: &State, b: &gtk::Box) {
+    for v in &st.vpns {
+        let (weak, path) = (Rc::downgrade(app), v.path.clone());
+        let on = toggle(v.link != Link::Disconnected, move |on| {
+            if let Some(n) = weak.upgrade().and_then(|a| a.network.net(&a)) {
+                n.set_vpn(&path, on);
+            }
+        });
+        let failed = st.vpn_failed.as_ref().filter(|(p, _)| *p == v.path).map(|(_, w)| w.clone());
+        let about = match v.link {
+            Link::Connected => "Connected".to_owned(),
+            Link::Connecting => "Connecting…".to_owned(),
+            _ => failed.unwrap_or_default(),
+        };
+        b.append(&row(&v.name, &about, &on));
+        // Only WireGuard can.
+        if v.wireguard {
+            let (weak, path) = (Rc::downgrade(app), v.path.clone());
+            let auto = toggle(v.autoconnect, move |on| {
+                if let Some(a) = weak.upgrade() {
+                    change(&a, &path, |p| p.autoconnect = on);
+                }
+            });
+            b.append(&indented(row("Connect by itself", "", &auto)));
+        }
+    }
 }
 
 // ───────────────────────────── Trying addresses ─────────────────────────────

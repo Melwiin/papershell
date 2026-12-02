@@ -37,6 +37,10 @@ pub struct Profile {
     pub random_mac: bool,
     /// Wi-Fi with a password we could look up.
     pub has_password: bool,
+    /// Wi-Fi without any.
+    pub open: bool,
+    /// Wi-Fi that doesn't announce its name.
+    pub hidden: bool,
     pub ipv4: Ipv4,
 }
 
@@ -105,6 +109,8 @@ pub fn read(s: &Settings) -> Option<Profile> {
             get::<String>(sec("802-11-wireless-security"), "key-mgmt").as_deref(),
             Some("wpa-psk" | "sae")
         ),
+        open: s.contains_key("802-11-wireless") && !s.contains_key("802-11-wireless-security"),
+        hidden: get(wifi, "hidden").unwrap_or(false),
         ipv4: Ipv4 {
             manual: get::<String>(ip, "method").as_deref() == Some("manual"),
             address: address.unwrap_or_default(),

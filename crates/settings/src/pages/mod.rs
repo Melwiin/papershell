@@ -29,12 +29,12 @@ pub enum Page {
     Workspaces,
     Launcher,
     Notifications,
-    Audio,
-    Power,
-    About,
     Network,
     Bluetooth,
     Controller,
+    Audio,
+    Power,
+    About,
 }
 
 impl Page {
@@ -44,21 +44,29 @@ impl Page {
         Page::Workspaces,
         Page::Launcher,
         Page::Notifications,
-        Page::Audio,
-        Page::Power,
-        Page::About,
         Page::Network,
         Page::Bluetooth,
         Page::Controller,
+        Page::Audio,
+        Page::Power,
+        Page::About,
     ];
 
-    /// Pages that belong together get a heading in the sidebar, above the first.
-    pub fn group(self) -> Option<&'static str> {
+    /// What it belongs to.
+    pub fn group(self) -> &'static str {
         match self {
-            Page::Network => Some("CONNECTIONS"),
-            Page::Controller => Some("INPUT"),
-            _ => None,
+            Page::Appearance | Page::Displays | Page::Workspaces => "DESKTOP",
+            Page::Launcher | Page::Notifications => "SHELL",
+            Page::Network | Page::Bluetooth => "CONNECTIONS",
+            Page::Controller => "INPUT",
+            Page::Audio | Page::Power | Page::About => "SYSTEM",
         }
+    }
+
+    /// The digit that opens it, with Ctrl. The controller comes and goes, so it has none.
+    pub fn digit(self) -> Option<u32> {
+        let i = Page::ALL.into_iter().filter(|p| *p != Page::Controller).position(|p| p == self)?;
+        (i < 10).then_some((i as u32 + 1) % 10)
     }
 
     pub fn parse(s: &str) -> Option<Page> {
@@ -90,7 +98,7 @@ impl Page {
             Page::Audio => "How the volume control in the bar behaves.",
             Page::Power => "What the power panel does.",
             Page::About => "Versions, files and the running shell.",
-            Page::Network => "Wi-Fi, saved networks and addresses.",
+            Page::Network => "Wi-Fi, saved networks, hotspot and VPN.",
             Page::Bluetooth => "Devices, pairing and how this computer appears.",
             Page::Controller => "Polling rate, light, vibration and triggers of your PlayStation 5 controller.",
         }

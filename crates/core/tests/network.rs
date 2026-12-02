@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use nm::{Bus, FakeNm, until};
 use papershell_core::network::agent::{self, Request};
-use papershell_core::network::{Link, Network, Security, profile};
+use papershell_core::network::{Link, Network, Security, hotspot, profile};
 
 // One test, so everything shares one main loop.
 #[test]
@@ -133,6 +133,48 @@ fn network() {
     until("Cellar", || st().saved.iter().any(|s| s.name == "Cellar") && st().wifi.unwrap().link == Link::Connected);
     net.leave();
     until("left", || st().wifi.unwrap().link == Link::Disconnected);
+
+    // Our own network: made up the first time, then the same again.
+    assert!(st().hotspot.is_none());
+    net.start_hotspot();
+    until("the hotspot", || st().hotspot.is_some_and(|h| h.link == Link::Connected));
+    let h = st().hotspot.unwrap();
+    let psk = || papershell_core::bus::get::<String>(&fake.saved.borrow()[&h.path]["802-11-wireless-security"], "psk").unwrap();
+    let first = psk();
+    assert!(hotspot::complain(&h.hotspot.name, &first).is_none());
+    net.leave();
+    until("closed", || st().hotspot.unwrap().link == Link::Disconnected);
+    net.start_hotspot();
+    until("again", || st().hotspot.unwrap().link == Link::Connected);
+    assert_eq!(st().saved.iter().filter(|c| c.hotspot).count(), 1);
+    let done = Rc::new(RefCell::new(None));
+    let (n, d) = (net.clone(), done.clone());
+    gtk::glib::spawn_future_local(async move {
+        let h = hotspot::Hotspot { name: "paper".into(), fast: true };
+        *d.borrow_mut() = Some(n.set_hotspot(&h, None).await);
+    });
+    until("the change", || done.borrow().is_some() && st().hotspot.is_some_and(|h| h.hotspot.name == "paper" && h.hotspot.fast));
+    assert_eq!((done.borrow_mut().take(), psk()), (Some(Ok(())), first));
+    until("anew", || st().hotspot.unwrap().link == Link::Connected);
+    net.leave();
+    until("closed", || st().hotspot.unwrap().link == Link::Disconnected);
+    assert_eq!(st().failed, None);
+
+    // VPNs.
+    assert!(st().vpns.is_empty());
+    let (good, bad) = (fake.vpn("Office", false), fake.vpn("Club", true));
+    until("the VPNs", || st().vpns.len() == 2);
+    let vpn = |p: &str| st().vpns.iter().find(|v| v.path == p).cloned().unwrap();
+    net.set_vpn(&good, true);
+    until("connecting", || vpn(&good).link == Link::Connecting);
+    until("connected", || vpn(&good).link == Link::Connected);
+    net.set_vpn(&good, false);
+    until("off", || vpn(&good).link == Link::Disconnected);
+    assert_eq!(st().vpn_failed, None);
+    net.set_vpn(&bad, true);
+    until("failure", || st().vpn_failed.is_some());
+    assert_eq!(st().vpn_failed.unwrap(), (bad.clone(), "Its password isn't stored in NetworkManager.".to_owned()));
+    net.clear_failure();
 
     // Radio off and on.
     net.set_wifi(false);

@@ -30,6 +30,17 @@ pub fn hint(text: &str) -> gtk::Label {
     l
 }
 
+/// A section's title, with something at the end of the line.
+pub fn head(title: &str, end: &impl IsA<gtk::Widget>) -> gtk::Box {
+    let h = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    let t = mono(title, "section-title");
+    t.set_hexpand(true);
+    t.set_valign(gtk::Align::Center);
+    h.append(&t);
+    h.append(end);
+    h
+}
+
 /// The way to the settings, at the bottom of a panel.
 pub fn footer(f: impl Fn() + 'static) -> gtk::Button {
     let b = button("SETTINGS", "panel-foot", f);

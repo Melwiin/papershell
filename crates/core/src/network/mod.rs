@@ -4,6 +4,7 @@
 //! ask for. Passwords go straight to NetworkManager, which stores them.
 
 pub mod agent;
+pub mod hotspot;
 pub mod model;
 pub mod profile;
 
@@ -36,6 +37,7 @@ pub struct Network {
     state: RefCell<State>,
     attempt: RefCell<Option<Attempt>>,
     failed: RefCell<Option<(Vec<u8>, String)>>,
+    vpn_failed: RefCell<Option<(String, String)>>,
     listeners: RefCell<Vec<Rc<Listener>>>,
 }
 
@@ -71,6 +73,7 @@ impl Network {
                 state: RefCell::default(),
                 attempt: RefCell::default(),
                 failed: RefCell::default(),
+                vpn_failed: RefCell::default(),
                 listeners: RefCell::default(),
             }
         })
@@ -98,6 +101,7 @@ impl Network {
     fn update(&self) {
         let mut st = read(&self.objects.tree(), &self.saved.borrow(), self.objects.running());
         st.failed = self.failed.borrow().clone();
+        st.vpn_failed = self.vpn_failed.borrow().clone();
         if *self.state.borrow() == st {
             return;
         }
@@ -156,6 +160,16 @@ impl Network {
                     self.progress(new, why);
                 }
             }
+            (ACTIVE, "StateChanged") => {
+                // 4: gone. Which VPN was that?
+                let Some((4, why)) = s.args.get::<(u32, u32)>() else { return };
+                let connection = self.objects.tree().get(s.path).and_then(|o| bus::object(o.get(ACTIVE)?, "Connection"));
+                let vpn = connection.filter(|c| self.state.borrow().vpns.iter().any(|v| v.path == *c));
+                if let (Some(path), Some(why)) = (vpn, vpn_reason(why)) {
+                    *self.vpn_failed.borrow_mut() = Some((path, why.to_owned()));
+                    self.update();
+                }
+            }
             _ => {}
         }
     }
@@ -188,7 +202,8 @@ impl Network {
     }
 
     pub fn clear_failure(&self) {
-        if self.failed.take().is_some() {
+        let vpn = self.vpn_failed.take().is_some();
+        if self.failed.take().is_some() || vpn {
             self.update();
         }
     }
@@ -296,6 +311,79 @@ impl Network {
                     me.attempt.borrow_mut().take_if(|a| a.ssid == ssid);
                     me.fail(&ssid, &bus::message(&e));
                 }
+            }
+        });
+        self.update();
+    }
+
+    // ───────────── Hotspot and VPN ─────────────
+
+    /// Open our own network (Wi-Fi leaves the one it's in). The first time, with
+    /// this computer's name and a password made up.
+    pub fn start_hotspot(self: &Rc<Self>) {
+        let st = self.state();
+        let Some(wifi) = st.wifi else { return };
+        let (path, name) = match &st.hotspot {
+            Some(h) => (Some(h.path.clone()), h.hotspot.name.clone()),
+            None => (None, hotspot::default_name()),
+        };
+        let ssid = name.as_bytes().to_vec();
+        *self.failed.borrow_mut() = None;
+        *self.attempt.borrow_mut() = Some(Attempt { ssid: ssid.clone(), created: None, begun: false });
+        let me = self.clone();
+        glib::spawn_future_local(async move {
+            let (device, none) = (bus::path(&wifi.path), bus::path("/"));
+            let r = match path {
+                Some(p) => me.objects.call(MANAGER, NM, "ActivateConnection", Some((bus::path(&p), device, none).to_variant())).await,
+                None => {
+                    let h = hotspot::Hotspot { name, fast: false };
+                    let s = hotspot::write(None, &h, Some(&hotspot::new_password()));
+                    me.objects.call(MANAGER, NM, "AddAndActivateConnection", Some((s, device, none).to_variant())).await
+                }
+            };
+            if let Err(e) = r {
+                me.attempt.borrow_mut().take_if(|a| a.ssid == ssid);
+                me.fail(&ssid, &bus::message(&e));
+            }
+        });
+        self.update();
+    }
+
+    /// Change the hotspot (or set it up, without starting it). Running, it starts anew.
+    pub async fn set_hotspot(&self, h: &hotspot::Hotspot, password: Option<&str>) -> Result<(), String> {
+        let path = self.state.borrow().hotspot.as_ref().map(|h| h.path.clone());
+        match path {
+            Some(p) => {
+                let s = hotspot::write(self.saved(&p).as_ref(), h, password);
+                self.change(&p, s, true).await?;
+                self.reapply(&p).await
+            }
+            None => {
+                let made = hotspot::new_password();
+                let s = hotspot::write(None, h, Some(password.unwrap_or(&made)));
+                let r = self.objects.call(SETTINGS, "org.freedesktop.NetworkManager.Settings", "AddConnection", Some((s,).to_variant()));
+                r.await.map(drop).map_err(|e| bus::message(&e))
+            }
+        }
+    }
+
+    pub fn set_vpn(self: &Rc<Self>, path: &str, on: bool) {
+        let Some(v) = self.state.borrow().vpns.iter().find(|v| v.path == path).cloned() else { return };
+        self.vpn_failed.take();
+        let me = self.clone();
+        glib::spawn_future_local(async move {
+            let none = || bus::path("/");
+            let r = match (on, &v.active) {
+                (true, _) => {
+                    let args = (bus::path(&v.path), none(), none()).to_variant();
+                    me.objects.call(MANAGER, NM, "ActivateConnection", Some(args)).await
+                }
+                (false, Some(a)) => me.objects.call(MANAGER, NM, "DeactivateConnection", Some((bus::path(a),).to_variant())).await,
+                (false, None) => return,
+            };
+            if let Err(e) = r {
+                *me.vpn_failed.borrow_mut() = Some((v.path.clone(), bus::message(&e)));
+                me.update();
             }
         });
         self.update();

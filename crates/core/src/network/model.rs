@@ -197,6 +197,29 @@ pub struct Saved {
     pub autoconnect: bool,
     /// Seconds since 1970; 0 = never.
     pub last_used: u64,
+    /// Our own network, not one to join.
+    pub hotspot: bool,
+}
+
+/// A VPN that's set up.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Vpn {
+    /// The saved connection.
+    pub path: String,
+    pub name: String,
+    pub link: Link,
+    /// The connection in use.
+    pub active: Option<String>,
+    pub wireguard: bool,
+    pub autoconnect: bool,
+}
+
+/// Our own network.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OwnNetwork {
+    pub path: String,
+    pub hotspot: super::hotspot::Hotspot,
+    pub link: Link,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -213,6 +236,10 @@ pub struct State {
     /// Connected first, then known ones, then by strength.
     pub networks: Vec<Network>,
     pub saved: Vec<Saved>,
+    pub hotspot: Option<OwnNetwork>,
+    pub vpns: Vec<Vpn>,
+    /// Which VPN didn't connect, and why.
+    pub vpn_failed: Option<(String, String)>,
     /// Connecting took place, and why it didn't work.
     pub failed: Option<(Vec<u8>, String)>,
 }
@@ -289,6 +316,7 @@ pub fn read(t: &Tree, saved: &HashMap<String, Settings>, running: bool) -> State
                 ssid: ssid_of(s),
                 autoconnect: get(c, "autoconnect").unwrap_or(true),
                 last_used: get(c, "timestamp").unwrap_or(0),
+                hotspot: super::hotspot::is(s),
                 kind,
             })
         })
@@ -340,6 +368,40 @@ pub fn read(t: &Tree, saved: &HashMap<String, Settings>, running: bool) -> State
             _ => {}
         }
     }
+
+    let own = st.saved.iter().find(|c| c.hotspot).and_then(|c| Some((c.path.clone(), saved.get(&c.path)?)));
+    st.hotspot = own.and_then(|(path, s)| {
+        let used = st.wifi.as_ref().filter(|w| w.active.as_ref().is_some_and(|a| a.connection == path));
+        let link = used.map_or(Link::Disconnected, |w| w.link);
+        Some(OwnNetwork { path, hotspot: super::hotspot::read(s)?, link })
+    });
+    let in_use = |path: &str| {
+        t.iter().find_map(|(p, o)| {
+            let a = o.get(ACTIVE)?;
+            (object(a, "Connection")? == path).then(|| (p.clone(), get::<u32>(a, "State").unwrap_or(0)))
+        })
+    };
+    st.vpns = st
+        .saved
+        .iter()
+        .filter(|c| c.kind == "vpn" || c.kind == "wireguard")
+        .map(|c| {
+            let used = in_use(&c.path);
+            Vpn {
+                path: c.path.clone(),
+                name: c.name.clone(),
+                link: match &used {
+                    Some((_, 1)) => Link::Connecting,
+                    Some((_, 2)) => Link::Connected,
+                    _ => Link::Disconnected,
+                },
+                active: used.map(|(p, _)| p),
+                wireguard: c.kind == "wireguard",
+                autoconnect: c.autoconnect,
+            }
+        })
+        .collect();
+    st.vpns.sort_by_key(|v| v.name.to_lowercase());
     st
 }
 
@@ -411,9 +473,22 @@ pub fn reason(n: u32) -> &'static str {
         11 => "The network didn't answer in time.",
         15..=17 => "The network gave no address.",
         5 | 6 => "The network's address can't be used.",
+        18 | 19 => "Sharing the connection didn't work. Is dnsmasq installed?",
         53 => "The network is out of reach.",
         _ => "Connecting didn't work.",
     }
+}
+
+/// Why a VPN gave up (NMActiveConnectionStateReason); `None`: it was meant to.
+pub fn vpn_reason(n: u32) -> Option<&'static str> {
+    Some(match n {
+        2 | 11 => return None,
+        6 | 7 => "The VPN didn't answer in time.",
+        9 => "Its password isn't stored in NetworkManager.",
+        10 => "The VPN refused the login.",
+        3 => "The connection below it was lost.",
+        _ => "The VPN didn't connect.",
+    })
 }
 
 #[cfg(test)]

@@ -615,6 +615,7 @@ scale:hover slider {
 .device-row .meter-cell { min-width: 4px; min-height: 6px; margin-right: 2px; }
 .device-row.busy .mark { border-color: {{text}}; }
 .net-detail { padding: 4px 12px 14px 29px; }
+.net-detail .btn-outline, .net-detail .btn-solid { padding: 6px 10px; }
 .net-entry { padding: 7px 10px; font-size: 13px; }
 .net-entry placeholder,
 .net-entry > text > placeholder { color: {{muted}}; }

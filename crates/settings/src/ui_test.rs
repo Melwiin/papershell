@@ -271,10 +271,16 @@ fn network(app: &std::rc::Rc<App>, fake: &std::rc::Rc<nm::FakeNm>) {
     click(&row(app, "Metered"), "YES");
     click(&row(app, "Hardware address"), "RANDOM");
     wait_for("both", || read(&cellar()).metered == profile::Metered::Yes && read(&cellar()).random_mac);
-    click(&row(app, "Password"), "SHOW");
-    wait_for("the password", || texts(&row(app, "Password")).contains("down there"));
+    // (The hotspot has a password, too.)
+    let sub = |title: &str| {
+        let all = find::<gtk::Widget>(&app.window, |w| w.has_css_class("set-sub") && texts(w).split('|').next() == Some(title));
+        assert_eq!(all.len(), 1, "{title}");
+        all[0].clone()
+    };
+    click(&sub("Password"), "SHOW");
+    wait_for("the password", || texts(&sub("Password")).contains("down there"));
     shot(app, "set-network-details");
-    click(&row(app, "Password"), "HIDE");
+    click(&sub("Password"), "HIDE");
     wait_for("hidden", || !texts(&app.window).contains("down there"));
     assert!(saved != cellar());
     click(&row(app, "Cellar"), "FORGET");
@@ -282,7 +288,7 @@ fn network(app: &std::rc::Rc<App>, fake: &std::rc::Rc<nm::FakeNm>) {
 
     // The cable: checked, tried, taken back, kept.
     click(&row(app, "Wired connection 1"), "DETAILS");
-    assert!(!has_row(app, "Priority") && !has_row(app, "Password"));
+    assert!(!has_row(app, "Priority") && find::<gtk::Widget>(&app.window, |w| w.has_css_class("set-sub") && texts(w).starts_with("Password")).is_empty());
     click(&row(app, "Address"), "MANUAL");
     wait_for("the fields", || find::<gtk::Entry>(&row(app, "Address"), |_| true).len() == 3);
     let fields = || find::<gtk::Entry>(&row(app, "Address"), |_| true);
@@ -313,6 +319,61 @@ fn network(app: &std::rc::Rc<App>, fake: &std::rc::Rc<nm::FakeNm>) {
     click(&app.window, "KEEP");
     wait_for("keeping", || fake.updates.borrow().last() == Some(&(cable.clone(), 1)));
     assert!(read(&cable).ipv4.manual);
+
+    // A QR code for a saved network.
+    let details = || find::<gtk::Button>(&app.window, |b| texts(b) == "DETAILS");
+    details()[0].emit_clicked();
+    settle();
+    let codes = || find::<gtk::Widget>(&app.window, |w| w.is::<papershell_core::qr::Code>()).len();
+    click(&row(app, "QR code"), "SHOW");
+    wait_for("the code", || codes() == 1);
+    shot(app, "set-network-qr");
+    click(&row(app, "QR code"), "HIDE");
+    wait_for("no code", || codes() == 0);
+    click(&app.window, "CLOSE");
+
+    // The hotspot: set up before it's ever started, then started.
+    assert!(texts(&row(app, "Band")).contains("5 GHZ"));
+    let name = || find::<gtk::Entry>(&row(app, "Name"), |_| true)[0].clone();
+    type_in(&name(), "  ");
+    assert!(name().has_css_class("bad"));
+    type_in(&name(), "paper");
+    wait_for("the hotspot", || app.network.state_now().hotspot.is_some_and(|h| h.hotspot.name == "paper"));
+    assert!(!has_row(app, "paper"), "it isn't a network to join");
+    let pass = || row(app, "Password");
+    click(&pass(), "SHOW");
+    wait_for("its password", || !find::<gtk::Entry>(&pass(), |_| true).is_empty());
+    let e = find::<gtk::Entry>(&pass(), |_| true)[0].clone();
+    assert_eq!(e.text().len(), 12);
+    type_in(&e, "short");
+    assert!(e.has_css_class("bad"));
+    type_in(&e, "ink and paper");
+    let psk = || {
+        let h = app.network.state_now().hotspot.unwrap().path;
+        papershell_core::bus::get::<String>(&fake.saved.borrow()[&h]["802-11-wireless-security"], "psk").unwrap()
+    };
+    wait_for("the new one", || psk() == "ink and paper");
+    click(&row(app, "Band"), "5 GHZ");
+    wait_for("the band", || app.network.state_now().hotspot.unwrap().hotspot.fast);
+    assert_eq!(psk(), "ink and paper");
+    click(&row(app, "Hotspot"), "ON");
+    wait_for("running", || texts(&row(app, "Hotspot")).contains("Others can join"));
+    click(&row(app, "QR code"), "SHOW");
+    wait_for("its code", || codes() == 1);
+    shot(app, "set-network-hotspot");
+    click(&row(app, "Hotspot"), "OFF");
+    wait_for("closed", || texts(&row(app, "Hotspot")).contains("Shares this"));
+
+    // VPNs.
+    assert!(!has_row(app, "Office"));
+    fake.vpn("Office", false);
+    fake.vpn("Club", true);
+    wait_for("the VPNs", || has_row(app, "Office") && has_row(app, "Club"));
+    click(&row(app, "Office"), "ON");
+    wait_for("connected", || texts(&row(app, "Office")).contains("Connected"));
+    click(&row(app, "Office"), "OFF");
+    click(&row(app, "Club"), "ON");
+    wait_for("failure", || texts(&row(app, "Club")).contains("isn't stored"));
 
     click(&row(app, "Wi-Fi"), "OFF");
     wait_for("off", || !has_row(app, "Hidden network"));
@@ -399,6 +460,15 @@ fn every_control_writes_its_setting() {
     gapp.register(gio::Cancellable::NONE).unwrap();
     let app = App::new(&gapp);
     assert_eq!(file(), Config { ..file() });
+
+    // Grouped, About last; the digits go to the right pages.
+    assert_eq!(Page::ALL.last(), Some(&Page::About));
+    assert!(Page::ALL.is_sorted_by_key(|p| Page::ALL.iter().position(|q| q.group() == p.group())));
+    let digits: Vec<u32> = Page::ALL.iter().filter_map(|p| p.digit()).collect();
+    assert_eq!(digits, [1, 2, 3, 4, 5, 6, 7, 8, 9, 0]);
+    for heading in ["DESKTOP", "SHELL", "CONNECTIONS", "INPUT", "SYSTEM"] {
+        assert!(texts(&app.window).contains(heading));
+    }
 
     // Every page builds.
     for p in Page::ALL {

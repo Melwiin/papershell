@@ -9,6 +9,7 @@ pub mod displays;
 pub mod hotreload;
 pub mod icon;
 pub mod network;
+pub mod qr;
 pub mod state;
 pub mod theme;
 pub mod util;

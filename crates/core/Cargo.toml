@@ -6,6 +6,7 @@ edition.workspace = true
 
 [dependencies]
 gtk.workspace = true
+qrcodegen = "1.8.0"
 serde.workspace = true
 serde_json.workspace = true
 toml = "1"

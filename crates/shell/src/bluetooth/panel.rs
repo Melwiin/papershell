@@ -10,7 +10,7 @@ use papershell_core::bluetooth::{Bluetooth, Busy, Device, State};
 
 use super::glyph;
 use crate::display_cards::{mono, plain};
-use crate::parts::{OnOff, button, footer, clear, hint, set_class};
+use crate::parts::{OnOff, button, clear, footer, head, hint, set_class};
 
 const LIST_HEIGHT: i32 = 300;
 
@@ -167,16 +167,6 @@ impl List {
     fn rows(&self) -> Vec<Rc<Row>> {
         self.rows.borrow().clone()
     }
-}
-
-fn head(title: &str, end: &impl IsA<gtk::Widget>) -> gtk::Box {
-    let h = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-    let t = mono(title, "section-title");
-    t.set_hexpand(true);
-    t.set_valign(gtk::Align::Center);
-    h.append(&t);
-    h.append(end);
-    h
 }
 
 impl BluetoothPanel {

@@ -117,6 +117,20 @@ impl Panel {
             glib::Propagation::Proceed
         });
         panel.window.add_controller(keys);
+
+        // GTK holds on to a window's size as long as the content fits in somehow,
+        // squeezing lists that could scroll. Follow the size it wants instead.
+        // (Runs only while the panel is shown.)
+        let height = Cell::new(0);
+        panel.window.add_tick_callback(move |w, _| {
+            if let Some(c) = w.child() {
+                let (_, natural, _, _) = c.measure(gtk::Orientation::Vertical, width);
+                if height.replace(natural) != natural {
+                    w.set_default_size(width, natural);
+                }
+            }
+            glib::ControlFlow::Continue
+        });
         x11::return_focus_after(&panel.window);
 
         panel

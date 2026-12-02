@@ -9,7 +9,7 @@
 .set-side-head { padding: 28px 24px 22px 24px; }
 .set-side-title { color: {{text}}; font-size: 22px; }
 .set-nav {
-  padding: 11px 24px;
+  padding: 9px 24px;
   color: {{muted}};
   transition: background-color 80ms ease, color 80ms ease;
 }
@@ -136,7 +136,8 @@ popover.set-pop > contents {
 .settings button:disabled { opacity: 0.4; }
 
 /* ── Controller ──────────────────────────────────────────────────── */
-.set-nav-group { padding: 24px 24px 8px 24px; font-size: 9px; }
+.set-nav-group { padding: 18px 24px 7px 24px; font-size: 9px; }
+.set-nav-list > .set-nav-group:first-child { padding-top: 4px; }
 .pad-art { margin: 22px 18px 14px 18px; }
 .pad-fact { padding: 14px 18px; }
 .pad-fact + .pad-fact { border-left: 1px solid {{line}}; }
@@ -146,6 +147,7 @@ popover.set-pop > contents {
 /* ── Network, Bluetooth ──────────────────────────────────────────── */
 .set-slot > * + * { border-top: 1px solid {{line}}; }
 .set-sub { padding-left: 42px; }
+.set-sub > .set-row { padding-left: 0; }
 .set-bars .meter-cell { min-width: 4px; min-height: 6px; margin-right: 2px; }
 .set-secret { color: {{text}}; font-family: "JetBrains Mono", "JetBrainsMono Nerd Font", monospace; font-size: 13px; }
 .set-secret selection { background-color: {{solid_bg}}; color: {{solid_fg}}; }

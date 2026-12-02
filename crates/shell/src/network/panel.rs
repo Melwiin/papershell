@@ -10,12 +10,13 @@ use gtk::{glib, pango, prelude::*};
 use papershell_core::icon::Icon;
 use papershell_core::network::agent::Request;
 use papershell_core::network::model::{Network as Found, band};
+use papershell_core::qr;
 use papershell_core::network::{Connectivity, Link, Network, Security, State};
 
-use super::{WIFI, WIRED, connected, speed, trouble};
+use super::{HOTSPOT, VPN, WIFI, WIRED, connected, speed, trouble};
 use crate::audio::Meter;
 use crate::display_cards::{mono, plain};
-use crate::parts::{OnOff, button, clear, footer, hint, set_class};
+use crate::parts::{OnOff, button, clear, footer, head, hint, set_class};
 
 const LOCK: &str = "\u{f033e}";
 const LIST_HEIGHT: i32 = 396;
@@ -43,6 +44,14 @@ pub struct NetworkPanel {
     list: gtk::Box,
     hint: gtk::Label,
     rows: RefCell<Vec<Rc<Row>>>,
+    hotspot: gtk::Box,
+    hotspot_switch: OnOff,
+    hotspot_body: gtk::Box,
+    /// What the hotspot's part shows, and the code to join it, if that's shown.
+    hotspot_shows: RefCell<String>,
+    hotspot_code: RefCell<Option<String>>,
+    vpn: gtk::Box,
+    vpn_shows: RefCell<String>,
     /// NetworkManager is waiting for this password.
     request: RefCell<Option<Rc<Request>>>,
     scanner: RefCell<Option<glib::SourceId>>,
@@ -61,6 +70,11 @@ struct Row {
     /// Below the row while it's unfolded.
     detail: gtk::Box,
     entry: RefCell<Option<gtk::Entry>>,
+}
+
+/// The code to join a network with.
+fn code(text: &str, name: &str) -> Option<qr::Code> {
+    qr::Code::new(text, 5, &format!("QR code to join {name}"))
 }
 
 impl Row {
@@ -132,16 +146,9 @@ impl NetworkPanel {
 
         let wifi = gtk::Box::new(gtk::Orientation::Vertical, 14);
         wifi.add_css_class("section");
-        let head = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-        let title = mono("WI-FI", "section-title");
-        title.set_hexpand(true);
-        title.set_xalign(0.0);
-        title.set_valign(gtk::Align::Center);
-        head.append(&title);
         let n = net.clone();
         let switch = OnOff::new(move |on| n.set_wifi(on));
-        head.append(&switch.widget);
-        wifi.append(&head);
+        wifi.append(&head("WI-FI", &switch.widget));
         let hint = hint("");
         wifi.append(&hint);
         let list = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -156,6 +163,22 @@ impl NetworkPanel {
         wifi.append(&scroller);
         widget.append(&wifi);
 
+        let hotspot = gtk::Box::new(gtk::Orientation::Vertical, 12);
+        hotspot.add_css_class("section");
+        let n = net.clone();
+        let hotspot_switch = OnOff::new(move |on| match n.state().hotspot {
+            Some(h) if !on && h.link != Link::Disconnected => n.leave(),
+            h if on && h.as_ref().is_none_or(|h| h.link == Link::Disconnected) => n.start_hotspot(),
+            _ => {}
+        });
+        hotspot.append(&head("HOTSPOT", &hotspot_switch.widget));
+        let hotspot_body = gtk::Box::new(gtk::Orientation::Vertical, 12);
+        hotspot.append(&hotspot_body);
+        widget.append(&hotspot);
+        let vpn = gtk::Box::new(gtk::Orientation::Vertical, 12);
+        vpn.add_css_class("section");
+        widget.append(&vpn);
+
         let p = Rc::new(NetworkPanel {
             widget,
             net: net.clone(),
@@ -167,6 +190,13 @@ impl NetworkPanel {
             list,
             hint,
             rows: RefCell::default(),
+            hotspot,
+            hotspot_switch,
+            hotspot_body,
+            hotspot_shows: RefCell::default(),
+            hotspot_code: RefCell::default(),
+            vpn,
+            vpn_shows: RefCell::default(),
             request: RefCell::default(),
             scanner: RefCell::default(),
             is_open: Cell::new(false),
@@ -217,6 +247,7 @@ impl NetworkPanel {
         }
         self.refuse();
         self.fold_all();
+        self.hotspot_code.take();
         self.net.clear_failure();
     }
 
@@ -328,6 +359,9 @@ impl NetworkPanel {
         }
         *self.rows.borrow_mut() = rows.clone();
 
+        self.show_hotspot(st);
+        self.show_vpn(st);
+
         // Say why it didn't work, where it was tried.
         if let Some((ssid, why)) = &st.failed {
             if let Some(r) = rows.iter().find(|r| r.ssid == *ssid && !r.unfolded()) {
@@ -376,6 +410,12 @@ impl NetworkPanel {
             };
             line(WIFI[n.bars() as usize], &n.name, about);
         }
+        if let Some(h) = st.hotspot.as_ref().filter(|h| h.link != Link::Disconnected) {
+            line(HOTSPOT, &h.hotspot.name, if h.link == Link::Connected { "Hotspot" } else { "Starting" }.into());
+        }
+        for v in st.vpns.iter().filter(|v| v.link == Link::Connected) {
+            line(VPN, &v.name, "VPN".into());
+        }
         if !connected(st) && st.current().is_none() {
             self.now.append(&hint(if st.running { "Not connected." } else { "NetworkManager isn't running." }));
         }
@@ -398,6 +438,101 @@ impl NetworkPanel {
                 h.append(&b);
             }
             self.now.append(&h);
+        }
+    }
+
+    fn show_hotspot(self: &Rc<Self>, st: &State) {
+        self.hotspot.set_visible(st.wifi.is_some() && st.wifi_on && !st.wifi_blocked);
+        let link = st.hotspot.as_ref().map_or(Link::Disconnected, |h| h.link);
+        self.hotspot_switch.set(link != Link::Disconnected);
+        // Our own network isn't in the list, so its trouble is told here.
+        let own = st.hotspot.as_ref().map(|h| h.hotspot.name.clone());
+        let failed = st.failed.as_ref().filter(|(s, _)| {
+            st.network(s).is_none() && own.as_ref().is_none_or(|n| n.as_bytes() == s.as_slice())
+        });
+        if link != Link::Connected {
+            self.hotspot_code.take();
+        }
+        let key = format!("{:?} {failed:?} {:?} {}", st.hotspot, self.hotspot_code.borrow(), st.current().is_some());
+        if *self.hotspot_shows.borrow() == key {
+            return;
+        }
+        *self.hotspot_shows.borrow_mut() = key;
+        let b = &self.hotspot_body;
+        clear(b);
+        match (&st.hotspot, link) {
+            (Some(h), Link::Connected) => {
+                let line = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+                let t = hint(&format!("“{}” is open.", h.hotspot.name));
+                t.set_hexpand(true);
+                line.append(&t);
+                let shown = self.hotspot_code.borrow().is_some();
+                let (me, path, name) = (Rc::downgrade(self), h.path.clone(), h.hotspot.name.clone());
+                line.append(&button(if shown { "HIDE" } else { "QR CODE" }, "btn-outline", move || {
+                    let Some(p) = me.upgrade() else { return };
+                    if p.hotspot_code.take().is_some() {
+                        return p.show_hotspot(&p.net.state());
+                    }
+                    let (path, name) = (path.clone(), name.clone());
+                    glib::spawn_future_local(async move {
+                        if let Ok(password) = p.net.password(&path).await {
+                            *p.hotspot_code.borrow_mut() = Some(qr::wifi(&name, Some(&password), false));
+                            p.show_hotspot(&p.net.state());
+                        }
+                    });
+                }));
+                b.append(&line);
+                if let Some(c) = self.hotspot_code.borrow().as_ref().and_then(|t| code(t, &h.hotspot.name)) {
+                    b.append(&c);
+                }
+            }
+            (_, Link::Connecting) => b.append(&hint("Starting…")),
+            _ => match failed {
+                Some((_, why)) => {
+                    let l = hint(why);
+                    set_class(&l, "net-trouble", true);
+                    b.append(&l);
+                }
+                None if st.current().is_some() => b.append(&hint("Shares your connection. Starting it leaves the Wi-Fi network.")),
+                None => b.append(&hint("Shares your connection over Wi-Fi.")),
+            },
+        }
+    }
+
+    fn show_vpn(self: &Rc<Self>, st: &State) {
+        self.vpn.set_visible(!st.vpns.is_empty());
+        let key = format!("{:?} {:?}", st.vpns, st.vpn_failed);
+        if *self.vpn_shows.borrow() == key {
+            return;
+        }
+        *self.vpn_shows.borrow_mut() = key;
+        clear(&self.vpn);
+        self.vpn.append(&mono("VPN", "section-title"));
+        for v in &st.vpns {
+            let line = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+            line.add_css_class("net-vpn");
+            let names = gtk::Box::new(gtk::Orientation::Vertical, 3);
+            names.set_hexpand(true);
+            names.set_valign(gtk::Align::Center);
+            let n = plain(&v.name, "device-name");
+            n.set_wrap(false);
+            n.set_ellipsize(pango::EllipsizeMode::End);
+            names.append(&n);
+            let failed = st.vpn_failed.as_ref().filter(|(p, _)| *p == v.path);
+            if let Some((_, why)) = failed {
+                let l = hint(why);
+                set_class(&l, "net-trouble", true);
+                names.append(&l);
+            } else if v.link == Link::Connecting {
+                names.append(&mono("CONNECTING", "net-about"));
+            }
+            line.append(&names);
+            let (net, path) = (self.net.clone(), v.path.clone());
+            let s = OnOff::new(move |on| net.set_vpn(&path, on));
+            s.set(v.link != Link::Disconnected);
+            s.widget.set_valign(gtk::Align::Center);
+            line.append(&s.widget);
+            self.vpn.append(&line);
         }
     }
 
@@ -456,6 +591,26 @@ impl NetworkPanel {
                     p.fold(&r);
                     p.net.forget(&path);
                 }
+            }));
+        }
+        let sharable = matches!(n.security, Security::Open | Security::Psk | Security::Sae);
+        if let Some(path) = n.saved.clone().filter(|_| !connecting && sharable) {
+            let (me, row, name, open) = (Rc::downgrade(self), Rc::downgrade(r), n.name.clone(), n.security == Security::Open);
+            h.append(&button("QR CODE", "btn-outline", move || {
+                let (Some(p), Some(r)) = (me.upgrade(), row.upgrade()) else { return };
+                let (path, name) = (path.clone(), name.clone());
+                glib::spawn_future_local(async move {
+                    let password = if open { None } else { p.net.password(&path).await.ok() };
+                    if !r.unfolded() || !open && password.is_none() {
+                        return;
+                    }
+                    // Once is enough.
+                    let there = r.detail.first_child().is_some_and(|w| w.is::<qr::Code>());
+                    if let Some(c) = code(&qr::wifi(&name, password.as_deref(), false), &name).filter(|_| !there) {
+                        r.detail.prepend(&c);
+                        p.scroll_to(&r);
+                    }
+                });
             }));
         }
         let (me, row) = (Rc::downgrade(self), Rc::downgrade(r));

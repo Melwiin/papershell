@@ -18,6 +18,7 @@ pub use service::{Bus, until};
 pub const WIFI: &str = "/org/freedesktop/NetworkManager/Devices/2";
 pub const CABLE: &str = "/org/freedesktop/NetworkManager/Devices/1";
 const ACTIVE_PATH: &str = "/org/freedesktop/NetworkManager/ActiveConnection/2";
+const VPN_PATH: &str = "/org/freedesktop/NetworkManager/ActiveConnection/9";
 const WIFI_IP: &str = "/org/freedesktop/NetworkManager/IP4Config/2";
 const AGENT: &str = "org.freedesktop.NetworkManager.SecretAgent";
 
@@ -35,6 +36,9 @@ const XML: &str = r#"<node>
     <arg type="o" direction="out"/><arg type="o" direction="out"/>
   </method>
   <method name="DeactivateConnection"><arg type="o" direction="in"/></method>
+</interface>
+<interface name="org.freedesktop.NetworkManager.Settings">
+  <method name="AddConnection"><arg type="a{sa{sv}}" direction="in"/><arg type="o" direction="out"/></method>
 </interface>
 <interface name="org.freedesktop.NetworkManager.AgentManager">
   <method name="Register"><arg type="s" direction="in"/></method>
@@ -132,6 +136,7 @@ impl FakeNm {
         f.export(MANAGER, NM);
         f.export("/org/freedesktop", "org.freedesktop.DBus.ObjectManager");
         f.export("/org/freedesktop/NetworkManager/AgentManager", "org.freedesktop.NetworkManager.AgentManager");
+        f.export(SETTINGS, "org.freedesktop.NetworkManager.Settings");
         f.export(WIFI, WIRELESS);
         f.own(NM);
         f
@@ -258,6 +263,8 @@ impl FakeNm {
                 self.started.borrow_mut().push(text(0));
                 if text(1) == WIFI {
                     self.activate(text(0), text(2));
+                } else if text(1) == "/" {
+                    self.vpn_up(text(0));
                 }
             }
             "AddAndActivateConnection" => {
@@ -265,9 +272,18 @@ impl FakeNm {
                 inv.return_value(Some(&(p(&path), p(ACTIVE_PATH)).to_variant()));
                 self.activate(path, text(2));
             }
+            "AddConnection" => {
+                let path = self.store(bus::interfaces(&args.child_value(0)));
+                inv.return_value(Some(&(p(&path),).to_variant()));
+            }
             "DeactivateConnection" => {
                 inv.return_value(None);
-                self.down(30);
+                if text(0) == VPN_PATH {
+                    self.emit(VPN_PATH, ACTIVE, "StateChanged", (4u32, 2u32).to_variant());
+                    self.remove(VPN_PATH);
+                } else {
+                    self.down(30);
+                }
             }
             "GetSettings" => {
                 let mut s = self.saved.borrow()[path].clone();
@@ -315,6 +331,33 @@ impl FakeNm {
             }
             _ => inv.return_dbus_error("org.freedesktop.DBus.Error.UnknownMethod", method),
         }
+    }
+
+    /// A VPN that's set up. `broken`: its password isn't stored.
+    pub fn vpn(self: &Rc<Self>, name: &str, broken: bool) -> String {
+        let s = Settings::from([
+            ("connection".to_owned(), props(vec![("id", name.to_variant()), ("type", "vpn".to_variant())])),
+            ("vpn".to_owned(), props(vec![("broken", broken.to_variant())])),
+        ]);
+        self.store(s)
+    }
+
+    fn vpn_up(self: &Rc<Self>, connection: String) {
+        let me = self.clone();
+        glib::spawn_future_local(async move {
+            me.add(VPN_PATH, ACTIVE, props(vec![
+                ("Connection", p(&connection).to_variant()),
+                ("State", 1u32.to_variant()),
+            ]));
+            glib::timeout_future(Duration::from_millis(250)).await;
+            let broken = me.saved.borrow().get(&connection).and_then(|s| bus::get::<bool>(s.get("vpn")?, "broken")).unwrap_or(false);
+            if broken {
+                me.emit(VPN_PATH, ACTIVE, "StateChanged", (4u32, 9u32).to_variant());
+                return me.remove(VPN_PATH);
+            }
+            me.set(VPN_PATH, ACTIVE, vec![("State", 2u32.to_variant())]);
+            me.emit(VPN_PATH, ACTIVE, "StateChanged", (2u32, 1u32).to_variant());
+        });
     }
 
     fn device(&self, state: u32, why: u32) {
