@@ -61,6 +61,9 @@ pub fn execute(setup: &Setup, targets: &[Target]) -> Result<(), Trouble> {
     if simulated().is_none() && fullscreen() {
         return Err(Trouble::Refused("Close the fullscreen window (a game?) first.".into()));
     }
+    if let Some(why) = nvidia::forbidden(setup, targets).filter(|_| simulated().is_none() && nvidia::present()) {
+        return Err(Trouble::Refused(why));
+    }
     restore(setup, targets)
 }
 

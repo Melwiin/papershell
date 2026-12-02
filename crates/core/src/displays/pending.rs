@@ -101,6 +101,12 @@ pub fn begin(candidate: Profile) -> Result<Begun, String> {
         return Ok(Begun::Same);
     }
     server::allowed()?;
+    if server::simulated().is_none() && super::nvidia::present() {
+        // Said before anything is written down or tried.
+        if let Some(why) = super::nvidia::forbidden(&setup, &targets) {
+            return Err(why);
+        }
+    }
     let id = millis();
     let before = Profile::from_setup("before", &setup);
     // Generous until the change is through; a hanging driver still gets undone.
@@ -136,6 +142,7 @@ fn store(mut p: Profile) -> Result<(), String> {
 }
 
 fn put_back(p: &Pending) -> Result<(), Trouble> {
+    super::nvidia::trace("going back");
     let no = |e: String| Trouble::Refused(e);
     let setup = server::read().map_err(no)?;
     // Screens may have come or gone meanwhile; then the usual rules decide.

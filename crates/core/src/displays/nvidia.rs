@@ -30,6 +30,17 @@ pub enum Trouble {
     Stuck(String),
 }
 
+/// What must not be changed live, if it would be: turning a screen froze this
+/// driver twice on 2026-12-02 — at once through xrandr, after some seconds as
+/// one MetaMode. Refresh rates and resolutions are fine.
+pub fn forbidden(setup: &Setup, targets: &[Target]) -> Option<String> {
+    let turned = setup.screens.iter().zip(targets).any(|(s, t)| {
+        let now = s.active.map_or(Rotation::Normal, |a| a.rotation);
+        t.spot.is_some_and(|p| p.rotation != now)
+    });
+    turned.then(|| "Rotating while running freezes the NVIDIA driver, so it's refused.".to_owned())
+}
+
 /// The driver's name for a mode, e.g. "2560x1440_144". Only if it can't mean
 /// another one: 59.94 and 60 Hz would both be called "_60".
 fn mode_name(s: &Screen, m: Mode) -> Result<String, String> {
@@ -89,6 +100,19 @@ impl Tools {
     }
 }
 
+/// Write a line that survives a hard reset (`~/.local/state/papershell/displays.log`).
+pub fn trace(what: &str) {
+    if super::server::simulated().is_some() || cfg!(test) {
+        return;
+    }
+    use std::io::Write;
+    let path = crate::state::path().with_file_name("displays.log");
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+        let _ = writeln!(f, "{} [{}] {what}", super::pending::millis(), std::process::id());
+        let _ = f.sync_all();
+    }
+}
+
 /// Wait for `c`, but not forever.
 fn wait(c: &mut Child, patience: Duration) -> Option<std::process::ExitStatus> {
     let end = Instant::now() + patience;
@@ -103,6 +127,7 @@ fn wait(c: &mut Child, patience: Duration) -> Option<std::process::ExitStatus> {
 
 /// Switch to `meta`, with the compositor out of the way.
 pub fn switch(tools: &Tools, meta: &str) -> Result<(), Trouble> {
+    trace(&format!("switch to {meta}"));
     let composited = (tools.compositor_running)();
     if composited {
         (tools.stop_compositor)();
@@ -116,11 +141,14 @@ pub fn switch(tools: &Tools, meta: &str) -> Result<(), Trouble> {
         // Let what it drew last reach the screens.
         std::thread::sleep(tools.patience.min(Duration::from_millis(600)));
     }
+    trace("compositor is out of the way; asking the driver");
     let result = assign(tools, meta);
+    trace(&format!("driver: {result:?}"));
     // Stuck: starting anything that draws would only hang as well.
     if composited && !matches!(result, Err(Trouble::Stuck(_))) {
         std::thread::sleep(tools.patience.min(Duration::from_millis(800)));
         (tools.start_compositor)();
+        trace("compositor started again");
     }
     result
 }
@@ -169,6 +197,21 @@ mod tests {
         assert_eq!(metamode(&d, &only).unwrap(), "DP-0: 2560x1440_144 +0+0");
         let off = vec![Target { spot: None, main: false }; 2];
         assert!(metamode(&d, &off).is_err());
+    }
+
+    #[test]
+    fn rotation_is_forbidden_and_the_rest_is_not() {
+        let d = desk();
+        let mut t = current(&d);
+        resize(&mut t, 1, Mode::new(1920, 1080, 60.0), Rotation::Normal);
+        assert_eq!(forbidden(&d, &t), None);
+        resize(&mut t, 1, Mode::new(1920, 1080, 60.0), Rotation::Left);
+        assert!(forbidden(&d, &t).is_some());
+        // Coming back from a rotation counts as well; off doesn't.
+        let mut turned = d.clone();
+        turned.screens[1].active.as_mut().unwrap().rotation = Rotation::Left;
+        assert!(forbidden(&turned, &current(&d)).is_some());
+        assert_eq!(forbidden(&d, &reuse(&d, &current(&d), &current(&d), Use::Only(0))), None);
     }
 
     #[test]

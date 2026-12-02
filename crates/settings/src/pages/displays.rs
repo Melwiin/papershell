@@ -215,6 +215,8 @@ fn update_bar(app: &Rc<App>) {
     }
     let problems = layout::check(&d.setup, &d.draft);
     let locked = server::allowed().err();
+    let nvidia = server::simulated().is_none() && papershell_core::displays::nvidia::present();
+    let locked = locked.or(papershell_core::displays::nvidia::forbidden(&d.setup, &d.draft).filter(|_| nvidia));
     let first = locked.clone().or(problems.errors.first().or(problems.warnings.first()).cloned());
     let bad = locked.is_some() || !problems.errors.is_empty();
     let (apply, discard) = (Rc::downgrade(app), Rc::downgrade(app));
@@ -707,7 +709,9 @@ fn one(app: &Rc<App>, d: &Data) -> gtk::Box {
         },
     );
     rot.set_sensitive(!dup);
-    rows.push(row("Rotation", "", &rot));
+    let nvidia = server::simulated().is_none() && papershell_core::displays::nvidia::present();
+    let why = if nvidia { "Can't be applied while running: it freezes the NVIDIA driver." } else { "" };
+    rows.push(row("Rotation", why, &rot));
     section(&title(d, i), &rows)
 }
 
