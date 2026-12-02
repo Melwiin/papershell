@@ -37,7 +37,7 @@ impl Wallpapers {
     }
 }
 
-fn path() -> PathBuf {
+pub fn path() -> PathBuf {
     std::env::var_os("XDG_STATE_HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|| home().join(".local/state"))

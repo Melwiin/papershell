@@ -238,6 +238,8 @@ pub fn commands(theme: Theme, muted: bool, sinks: &[Sink]) -> Vec<Item> {
             .subtitle("Super+Ctrl+T"),
         cmd("Dashboard", "dashboard", "\u{f0e4}", "overview now playing music cpu gpu memory ram network performance stats", ShellCmd::Dashboard)
             .subtitle("Now playing and system performance · Super+D"),
+        cmd("Settings", "settings", "\u{f013}", "preferences configuration options papershell theme workspaces", ShellCmd::Settings)
+            .subtitle("Open papershell settings"),
         cmd("Choose wallpaper", "wallpaper", G_IMAGE, "background picture picker", ShellCmd::WallpaperPicker)
             .subtitle("Open the wallpaper picker"),
         cmd("Audio", "audio-panel", G_VOLUME, "sound volume output input mic settings", ShellCmd::AudioPanel)

@@ -10,6 +10,9 @@
 //!   papershell dashboard       open/close the dashboard (Super+D)
 //!   papershell launcher        open/close the launcher (Super+Space)
 //!   papershell wallpaper       open/close the wallpaper picker on the focused monitor
+//!   papershell wallpaper set FILE [--theme paper|ink] [--monitor NAME]
+//!   papershell settings [PAGE] open the settings app
+//!   papershell restart         restart the running shell in place
 //!   papershell workspaces      (re)create bspwm desktops from the config
 //!   papershell quit            stop the running shell
 //!
@@ -43,7 +46,7 @@ use state::State;
 use theme::Theme;
 
 const APP_ID: &str = "dev.papershell.Shell";
-const USAGE: &str = "usage: papershell [theme [toggle|paper|ink|light|dark] | panel audio|power | dashboard | launcher | wallpaper | workspace N | send N | workspaces | quit]\n";
+const USAGE: &str = "usage: papershell [theme [toggle|paper|ink|light|dark] | panel audio|power | dashboard | launcher | wallpaper [set FILE [--theme paper|ink] [--monitor NAME]] | settings [PAGE] | restart | workspace N | send N | workspaces | quit]\n";
 
 fn main() -> glib::ExitCode {
     // Used by hot reload to check a freshly built binary actually starts.
@@ -166,6 +169,50 @@ fn main() -> glib::ExitCode {
                         return glib::ExitCode::FAILURE;
                     }
                 }
+                glib::ExitCode::SUCCESS
+            }
+            ["wallpaper", "set", file, opts @ ..] => {
+                let (mut theme, mut monitor) = (None, None);
+                for o in opts.chunks(2) {
+                    match o {
+                        ["--theme", t] if Theme::parse(t).is_some() => theme = Theme::parse(t),
+                        ["--monitor", m] => monitor = Some(*m),
+                        _ => {
+                            cmd.printerr_literal(USAGE);
+                            return glib::ExitCode::FAILURE;
+                        }
+                    }
+                }
+                let Some(s) = shell.borrow().clone() else {
+                    cmd.printerr_literal("papershell is not running\n");
+                    return glib::ExitCode::FAILURE;
+                };
+                // Relative to the caller's directory, not the shell's.
+                let path = cmd.create_file_for_arg(file).path().unwrap_or_default();
+                match s.set_wallpaper(&path, theme, monitor) {
+                    Ok(()) => glib::ExitCode::SUCCESS,
+                    Err(e) => {
+                        cmd.printerr_literal(&format!("{e}\n"));
+                        glib::ExitCode::FAILURE
+                    }
+                }
+            }
+            ["settings", page @ ..] if page.len() <= 1 => {
+                util::open_settings(page.first().copied());
+                glib::ExitCode::SUCCESS
+            }
+            ["restart"] => {
+                if shell.borrow().is_none() {
+                    cmd.printerr_literal("papershell is not running\n");
+                    return glib::ExitCode::FAILURE;
+                }
+                // After the reply has gone out.
+                glib::timeout_add_local_once(std::time::Duration::from_millis(150), || {
+                    if let Some(exe) = hotreload::current_exe() {
+                        util::kill_tracked();
+                        hotreload::reexec(&exe);
+                    }
+                });
                 glib::ExitCode::SUCCESS
             }
             ["workspaces"] => {

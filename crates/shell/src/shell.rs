@@ -84,6 +84,13 @@ impl Shell {
                     power::perform(action, &s.config.borrow().power, s.theme.get().palette());
                 }
             });
+            let w = weak.clone();
+            power_ui.connect_settings(move || {
+                if let Some(s) = w.upgrade() {
+                    s.close_panels();
+                }
+                util::open_settings(None);
+            });
             let power_panel = Panel::new(app, "power", 300, &power_ui.widget);
             let w = weak.clone();
             power_panel.connect_hide(move || {
@@ -363,6 +370,7 @@ impl Shell {
             ShellCmd::ToggleTheme => self.set_theme(self.theme.get().toggled()),
             ShellCmd::WallpaperPicker => self.toggle_wallpaper_picker(),
             ShellCmd::Dashboard => self.toggle_dashboard(),
+            ShellCmd::Settings => util::open_settings(None),
             ShellCmd::AudioPanel => {
                 self.toggle_panel_named("audio");
             }
@@ -447,6 +455,27 @@ impl Shell {
         self.apply_wallpapers();
     }
 
+    /// Set the wallpaper of one theme (default: the current one) on one monitor
+    /// (default: all of them). Used by the settings app.
+    pub fn set_wallpaper(&self, path: &std::path::Path, theme: Option<Theme>, monitor: Option<&str>) -> Result<(), String> {
+        if gtk::gdk_pixbuf::Pixbuf::file_info(path).is_none() {
+            return Err(format!("{} is not an image", path.display()));
+        }
+        let theme = theme.unwrap_or(self.theme.get());
+        let mons: Vec<String> = match monitor {
+            Some(m) if self.bars.borrow().iter().any(|b| b.monitor == m) => vec![m.to_owned()],
+            Some(m) => return Err(format!("no monitor {m}")),
+            None => self.target_monitors(Target::Both),
+        };
+        let mut state = State::load();
+        for m in mons {
+            state.wallpapers.for_theme_mut(theme).insert(m, path.to_path_buf());
+        }
+        state.save();
+        self.apply_wallpapers();
+        Ok(())
+    }
+
     /// Open the picker on the focused monitor, or close it (reverting) if open.
     pub fn toggle_wallpaper_picker(self: &Rc<Self>) {
         if self.picker.is_open() {
@@ -520,7 +549,9 @@ impl Shell {
     fn reload_config(&self) {
         match config::load() {
             Ok(c) => {
-                workspaces::apply(&c.workspaces);
+                if c.workspaces != self.config.borrow().workspaces {
+                    workspaces::apply(&c.workspaces);
+                }
                 self.audio.step.set(c.audio.step);
                 let max_changed = self.audio.max.replace(c.audio.max_volume) != c.audio.max_volume;
                 *self.config.borrow_mut() = c;

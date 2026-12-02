@@ -1,0 +1,99 @@
+//! The pages. Each `build` returns the page's sections; a page is built again
+//! every time it's shown, so it always matches the config.
+
+mod about;
+mod appearance;
+mod audio;
+mod launcher;
+mod power;
+mod workspaces;
+
+use std::rc::Rc;
+
+use gtk::prelude::*;
+use papershell_core::config;
+
+use crate::app::App;
+use crate::widgets;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Page {
+    Appearance,
+    Workspaces,
+    Launcher,
+    Audio,
+    Power,
+    About,
+}
+
+impl Page {
+    pub const ALL: [Page; 6] =
+        [Page::Appearance, Page::Workspaces, Page::Launcher, Page::Audio, Page::Power, Page::About];
+
+    pub fn parse(s: &str) -> Option<Page> {
+        Page::ALL.into_iter().find(|p| p.title().eq_ignore_ascii_case(s))
+    }
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Page::Appearance => "Appearance",
+            Page::Workspaces => "Workspaces",
+            Page::Launcher => "Launcher",
+            Page::Audio => "Audio",
+            Page::Power => "Power",
+            Page::About => "About",
+        }
+    }
+    pub fn about(self) -> &'static str {
+        match self {
+            Page::Appearance => "Theme and wallpapers for the whole desktop.",
+            Page::Workspaces => "How many there are, what they're called and how they're numbered.",
+            Page::Launcher => "Web shortcuts and file search.",
+            Page::Audio => "How the volume control in the bar behaves.",
+            Page::Power => "What the power panel does.",
+            Page::About => "Versions, files and the running shell.",
+        }
+    }
+    pub fn glyph(self) -> &'static str {
+        match self {
+            Page::Appearance => "\u{f042}",
+            Page::Workspaces => "\u{f24d}",
+            Page::Launcher => "\u{f002}",
+            Page::Audio => "\u{f028}",
+            Page::Power => "\u{f011}",
+            Page::About => "\u{f05a}",
+        }
+    }
+}
+
+pub fn build(app: &Rc<App>, p: Page) -> Vec<gtk::Box> {
+    match p {
+        Page::Appearance => appearance::build(app),
+        Page::Workspaces => workspaces::build(app),
+        Page::Launcher => launcher::build(app),
+        Page::Audio => audio::build(app),
+        Page::Power => power::build(app),
+        Page::About => about::build(app),
+    }
+}
+
+/// Shown instead of a page while config.toml doesn't parse.
+pub fn broken_config(app: &Rc<App>, error: &str) -> gtk::Box {
+    let b = gtk::Box::new(gtk::Orientation::Vertical, 14);
+    b.add_css_class("set-broken");
+    b.append(&widgets::text("config.toml has a mistake in it", "set-title"));
+    b.append(&widgets::text(
+        "The shell keeps using the last version that worked. Fix the file and this page comes back by itself.",
+        "set-desc",
+    ));
+    b.append(&widgets::text(error.trim_end(), "set-code"));
+    let a = Rc::downgrade(app);
+    let open = widgets::button("OPEN CONFIG", "btn-solid", move || {
+        if let Some(a) = a.upgrade() {
+            a.open_path(&config::path());
+        }
+    });
+    open.set_halign(gtk::Align::Start);
+    b.append(&open);
+    b
+}

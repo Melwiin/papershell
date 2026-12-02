@@ -1,0 +1,109 @@
+/* papershell settings — on top of the shared style.css. Tokens like {{bg}} come
+   from the theme's palette. */
+
+/* ── Sidebar ─────────────────────────────────────────────────────── */
+.set-side {
+  min-width: 220px;
+  border-right: 1px solid {{line}};
+}
+.set-side-head { padding: 28px 24px 22px 24px; }
+.set-side-title { color: {{text}}; font-size: 22px; }
+.set-nav {
+  padding: 11px 24px;
+  color: {{muted}};
+  transition: background-color 80ms ease, color 80ms ease;
+}
+.set-nav:hover { background-color: {{surface}}; color: {{text}}; }
+.set-nav.selected {
+  background-color: {{surface}};
+  box-shadow: inset 2px 0 0 {{text}};
+  color: {{text}};
+}
+.set-nav .icon { font-size: 13px; min-width: 16px; }
+.set-nav-key { font-size: 9px; color: {{muted}}; opacity: 0.6; }
+.set-side-foot { padding: 18px 24px; border-top: 1px solid {{line}}; }
+.status-dot.off { background-color: {{red}}; }
+
+/* ── Page ────────────────────────────────────────────────────────── */
+.set-page { padding: 32px 36px 48px 36px; }
+.set-page-title { color: {{text}}; font-size: 26px; }
+.set-card { border: 1px solid {{line}}; }
+.set-row { padding: 16px 18px; }
+.set-card > * + * { border-top: 1px solid {{line}}; }
+.set-title { color: {{text}}; font-size: 14px; }
+.set-desc { color: {{muted}}; font-size: 12px; }
+.set-error { color: {{red}}; font-size: 12px; }
+.set-value { color: {{muted}}; }
+.set-code {
+  color: {{text}};
+  font-family: "JetBrains Mono", "JetBrainsMono Nerd Font", monospace;
+  font-size: 12px;
+  background-color: {{surface}};
+  padding: 12px 14px;
+}
+.set-broken { border: 1px solid {{red}}; padding: 20px; }
+.set-banner {
+  background-color: {{red}};
+  color: {{bg}};
+  padding: 10px 36px;
+}
+
+/* ── Controls ────────────────────────────────────────────────────── */
+.set-segmented .seg { padding: 7px 14px; }
+.stepper { border: 1px solid {{line}}; }
+.stepper-btn { padding: 5px 13px; color: {{text}}; }
+.stepper-btn:hover { background-color: {{surface}}; }
+.stepper-btn:disabled { color: {{line}}; }
+.stepper-value {
+  min-width: 52px;
+  color: {{text}};
+  letter-spacing: 1px;
+  border-left: 1px solid {{line}};
+  border-right: 1px solid {{line}};
+  padding: 5px 8px;
+}
+.set-entry {
+  border: 1px solid {{line}};
+  padding: 7px 10px;
+  color: {{text}};
+  caret-color: {{text}};
+  transition: border-color 120ms ease;
+}
+.set-entry:focus-within { border-color: {{text}}; }
+.set-entry.bad { border-color: {{red}}; }
+.set-entry placeholder, .set-entry > text > placeholder { color: {{muted}}; }
+.set-entry selection { background-color: {{solid_bg}}; color: {{solid_fg}}; }
+.set-entry-mono {
+  font-family: "JetBrains Mono", "JetBrainsMono Nerd Font", monospace;
+  font-size: 12px;
+}
+.set-label-entry { font-family: "Noto Sans CJK JP", "Inter", sans-serif; font-size: 15px; }
+.icon-btn {
+  min-width: 34px;
+  min-height: 32px;
+  border: 1px solid {{line}};
+  color: {{muted}};
+}
+.icon-btn .icon { font-size: 12px; }
+.icon-btn:hover { border-color: {{text}}; color: {{text}}; }
+.icon-btn:disabled { color: {{line}}; }
+.icon-btn:disabled:hover { border-color: {{line}}; }
+.chip { border: 1px solid {{line}}; padding: 2px 4px 2px 12px; }
+.chip .label-mono { letter-spacing: 0.6px; }
+.chip .icon-btn { border: none; min-width: 24px; min-height: 24px; }
+.chip .icon-btn .icon { font-size: 10px; }
+
+/* ── Workspaces ──────────────────────────────────────────────────── */
+.set-mon { color: {{muted}}; min-width: 64px; }
+.set-ws { color: {{text}}; font-family: "Noto Sans CJK JP", "Inter", sans-serif; font-size: 16px; }
+
+/* ── Keyboard focus and scrollbar (the reset removes GTK's) ──────── */
+.settings button:focus-visible { outline: 1px solid {{text}}; outline-offset: 2px; }
+.settings .set-nav:focus-visible { outline-offset: -3px; }
+.settings scrollbar slider {
+  min-width: 4px;
+  min-height: 36px;
+  margin: 3px;
+  background-color: {{line}};
+}
+.settings scrollbar slider:hover { background-color: {{muted}}; }

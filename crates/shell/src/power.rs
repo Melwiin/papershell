@@ -148,6 +148,7 @@ pub struct PowerPanel {
     pub widget: gtk::Box,
     subtitle: gtk::Label,
     rows: Vec<(Action, gtk::Button, gtk::Label)>,
+    settings: gtk::Button,
     armed: RefCell<Option<(Action, glib::SourceId)>>,
 }
 
@@ -200,9 +201,16 @@ impl PowerPanel {
             list.append(&b);
             rows.push((a, b, l));
         }
+        let settings = gtk::Button::new();
+        settings.add_css_class("power-row");
+        settings.set_cursor_from_name(Some("pointer"));
+        let l = mono("SETTINGS");
+        l.set_xalign(0.0);
+        settings.set_child(Some(&l));
+        list.append(&settings);
         widget.append(&list);
 
-        let panel = Rc::new(PowerPanel { widget, subtitle, rows, armed: RefCell::new(None) });
+        let panel = Rc::new(PowerPanel { widget, subtitle, rows, settings, armed: RefCell::new(None) });
         let act = Rc::new(act);
         for (a, b, _) in &panel.rows {
             let (a, weak, act) = (*a, Rc::downgrade(&panel), act.clone());
@@ -218,6 +226,11 @@ impl PowerPanel {
         }
         panel.refresh();
         panel
+    }
+
+    /// Called when SETTINGS is clicked.
+    pub fn connect_settings(&self, f: impl Fn() + 'static) {
+        self.settings.connect_clicked(move |_| f());
     }
 
     /// Update the header (called when the panel opens).

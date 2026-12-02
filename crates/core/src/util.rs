@@ -14,6 +14,26 @@ pub fn run(argv: &[&str]) {
     }
 }
 
+/// A papershell program: next to the running one (dev builds, packages), else
+/// whatever is on PATH.
+pub fn program(name: &str) -> PathBuf {
+    crate::hotreload::current_exe()
+        .map(|p| p.with_file_name(name))
+        .filter(|p| p.is_file())
+        .unwrap_or_else(|| PathBuf::from(name))
+}
+
+/// Start the settings app, detached: it outlives the shell and its hot reloads.
+/// A second start focuses the open window instead (single instance).
+pub fn open_settings(page: Option<&str>) {
+    let exe = program("papershell-settings");
+    let mut argv = vec!["setsid", "-f"];
+    let exe = exe.to_string_lossy();
+    argv.push(&exe);
+    argv.extend(page);
+    run(&argv);
+}
+
 thread_local! {
     /// Long-running children (`bspc subscribe`, `pactl subscribe`, ...).
     static CHILDREN: std::cell::RefCell<Vec<gio::Subprocess>> = const { std::cell::RefCell::new(Vec::new()) };

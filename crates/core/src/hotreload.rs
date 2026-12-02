@@ -81,7 +81,7 @@ pub fn probe(exe: &Path) -> bool {
 
 /// Replace this process with `exe`, keeping our arguments. Only returns on failure.
 pub fn reexec(exe: &Path) {
-    eprintln!("papershell: binary changed — reloading");
+    eprintln!("papershell: restarting into {}", exe.display());
     let err = std::process::Command::new(exe).args(std::env::args_os().skip(1)).exec();
     eprintln!("papershell: reload failed: {err}");
 }

@@ -1,13 +1,16 @@
 //! User configuration: ~/.config/papershell/config.toml
 //!
 //! Written with commented defaults on first start. Saved changes are applied live.
+//! The settings app writes through [`edit`], which keeps comments and layout.
 
 use serde::Deserialize;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+use toml_edit::{Array, DocumentMut, InlineTable, Item, Table, Value};
 
 use crate::util::home;
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct Config {
     pub workspaces: Workspaces,
@@ -17,7 +20,7 @@ pub struct Config {
     pub launcher: Launcher,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct Workspaces {
     /// Workspaces on each monitor.
@@ -30,7 +33,7 @@ pub struct Workspaces {
     pub monitors: Vec<String>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct Audio {
     /// Volume change per scroll tick, in percent.
@@ -39,7 +42,7 @@ pub struct Audio {
     pub max_volume: u32,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct Wallpaper {
     /// Folder with wallpapers (a leading ~/ is expanded).
@@ -50,7 +53,7 @@ pub struct Wallpaper {
     pub live_preview: bool,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct Launcher {
     /// Web search shortcuts: type "<key> <words>". The first one is the default
@@ -60,7 +63,7 @@ pub struct Launcher {
     pub file_ignore: Vec<String>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct WebSearch {
     pub key: String,
     pub name: String,
@@ -68,7 +71,7 @@ pub struct WebSearch {
     pub url: String,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct Power {
     /// "themed" = i3lock-color styled as Paper/Ink. Anything else is run as a shell command.
@@ -235,6 +238,147 @@ pub fn load() -> Result<Config, String> {
     }
 }
 
+// ───────────────────────────── Editing ─────────────────────────────
+
+/// One setting to change, e.g. `Change::int("audio", "step", 5)`.
+#[derive(Debug, Clone)]
+pub struct Change {
+    section: &'static str,
+    key: &'static str,
+    value: Value,
+}
+
+impl Change {
+    pub fn int(section: &'static str, key: &'static str, v: i64) -> Self {
+        Change { section, key, value: v.into() }
+    }
+    pub fn bool(section: &'static str, key: &'static str, v: bool) -> Self {
+        Change { section, key, value: v.into() }
+    }
+    pub fn text(section: &'static str, key: &'static str, v: &str) -> Self {
+        Change { section, key, value: v.into() }
+    }
+    pub fn list(section: &'static str, key: &'static str, v: &[String]) -> Self {
+        Change { section, key, value: Value::Array(v.iter().map(String::as_str).collect()) }
+    }
+    /// The launcher's web shortcuts, one per line.
+    pub fn web(v: &[WebSearch]) -> Self {
+        let mut a = Array::new();
+        for w in v {
+            let mut t = InlineTable::new();
+            t.insert("key", w.key.as_str().into());
+            t.insert("name", w.name.as_str().into());
+            t.insert("url", w.url.as_str().into());
+            let mut val = Value::InlineTable(t);
+            val.decor_mut().set_prefix("\n  ");
+            a.push_formatted(val);
+        }
+        a.set_trailing("\n");
+        a.set_trailing_comma(true);
+        Change { section: "launcher", key: "web", value: Value::Array(a) }
+    }
+}
+
+/// Apply `changes` to TOML `text`, keeping comments, order and everything else.
+/// The result is parsed before it's returned, so a broken file is never written.
+pub fn edit_text(text: &str, changes: &[Change]) -> Result<String, String> {
+    let mut doc: DocumentMut = text.parse().map_err(|e| format!("{e}"))?;
+    for c in changes {
+        let section = doc.entry(c.section).or_insert_with(|| Item::Table(Table::new()));
+        let table = section.as_table_like_mut().ok_or_else(|| format!("[{}] is not a section", c.section))?;
+        let mut value = c.value.clone();
+        // Keep the spacing and any trailing comment on the old line.
+        if let Some(old) = table.get(c.key).and_then(Item::as_value) {
+            *value.decor_mut() = old.decor().clone();
+        }
+        match table.get_mut(c.key) {
+            Some(item) => *item = Item::Value(value),
+            None => {
+                table.insert(c.key, Item::Value(value));
+            }
+        }
+    }
+    let out = doc.to_string();
+    toml::from_str::<Config>(&out).map_err(|e| e.to_string())?;
+    Ok(out)
+}
+
+/// Change settings in the config file.
+pub fn edit(changes: &[Change]) -> Result<(), String> {
+    let p = path();
+    let text = match std::fs::read_to_string(&p) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => DEFAULT_FILE.to_owned(),
+        Err(e) => return Err(format!("{}: {e}", p.display())),
+    };
+    let out = edit_text(&text, changes)?;
+    if out == text {
+        return Ok(());
+    }
+    write_atomic(&p, &out).map_err(|e| format!("{}: {e}", p.display()))
+}
+
+/// Write next to the file, then rename — readers never see half a file.
+fn write_atomic(p: &Path, text: &str) -> std::io::Result<()> {
+    // Dotfile managers symlink configs; replace the target, not the link.
+    let p = std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    if let Some(dir) = p.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let tmp = p.with_extension("toml.tmp");
+    std::fs::write(&tmp, text)?;
+    if let Ok(meta) = std::fs::metadata(&p) {
+        std::fs::set_permissions(&tmp, meta.permissions())?;
+    }
+    std::fs::rename(&tmp, &p)
+}
+
+// ───────────────────────────── Checks ─────────────────────────────
+
+/// Why a workspace label won't work, if it won't.
+pub fn label_problem(label: &str) -> Option<&'static str> {
+    if label.is_empty() {
+        Some("A label can't be empty.")
+    } else if label.chars().any(|c| c.is_whitespace() || c == ':') {
+        // bspwm separates desktops with spaces and its reports with colons.
+        Some("No spaces or colons in labels.")
+    } else {
+        None
+    }
+}
+
+/// Why a list of workspace labels won't work (two desktops can't share a name
+/// when numbering runs across monitors), if it won't.
+pub fn labels_problem(labels: &[String]) -> Option<String> {
+    if let Some(p) = labels.iter().find_map(|l| label_problem(l)) {
+        return Some(p.to_owned());
+    }
+    labels
+        .iter()
+        .enumerate()
+        .find(|(i, l)| labels[..*i].contains(l))
+        .map(|(_, l)| format!("“{l}” is used twice."))
+}
+
+/// Why a list of web shortcuts won't work, if it won't.
+pub fn web_problem(web: &[WebSearch]) -> Option<String> {
+    for (i, w) in web.iter().enumerate() {
+        if w.key.is_empty() || w.key.chars().any(char::is_whitespace) {
+            return Some("Every shortcut needs a key without spaces.".into());
+        }
+        if web[..i].iter().any(|o| o.key == w.key) {
+            return Some(format!("The key “{}” is used twice.", w.key));
+        }
+        if w.name.trim().is_empty() {
+            return Some(format!("“{}” needs a name.", w.key));
+        }
+        if !(w.url.starts_with("https://") || w.url.starts_with("http://")) || !w.url.contains("{}") {
+            return Some(format!("The address for “{}” must start with https:// and contain {{}}.", w.key));
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -258,5 +402,68 @@ mod tests {
         assert_eq!(w.label(1, 0), "四");
         w.labels.truncate(2);
         assert_eq!(w.label(0, 2), "3");
+    }
+
+    #[test]
+    fn edits_keep_comments_and_everything_else() {
+        let src = "# mine\n[audio]\n# per tick\nstep = 5   # percent\nmax_volume = 100\n\n[custom]\nx = 1\n";
+        let out = edit_text(src, &[Change::int("audio", "step", 2)]).unwrap();
+        assert_eq!(out, src.replace("step = 5", "step = 2"));
+    }
+
+    #[test]
+    fn edits_add_missing_sections() {
+        let out = edit_text("[audio]\nstep = 5\n", &[Change::bool("wallpaper", "live_preview", false)]).unwrap();
+        let c: Config = toml::from_str(&out).unwrap();
+        assert!(!c.wallpaper.live_preview);
+        assert_eq!(c.audio.step, 5);
+    }
+
+    #[test]
+    fn web_shortcuts_round_trip() {
+        let web = vec![WebSearch { key: "d".into(), name: "A \"b\"".into(), url: "https://x.y/?q={}".into() }];
+        let out = edit_text(DEFAULT_FILE, &[Change::web(&web)]).unwrap();
+        assert_eq!(toml::from_str::<Config>(&out).unwrap().launcher.web, web);
+        assert!(out.contains("# Web search shortcuts"));
+    }
+
+    #[test]
+    fn every_change_round_trips_through_the_default_file() {
+        let labels: Vec<String> = ["a", "b"].map(String::from).to_vec();
+        let out = edit_text(
+            DEFAULT_FILE,
+            &[
+                Change::int("workspaces", "per_monitor", 5),
+                Change::list("workspaces", "labels", &labels),
+                Change::bool("workspaces", "restart_per_monitor", false),
+                Change::text("power", "lock", "my-lock --now"),
+            ],
+        )
+        .unwrap();
+        let c: Config = toml::from_str(&out).unwrap();
+        assert_eq!((c.workspaces.per_monitor, c.workspaces.labels), (5, labels));
+        assert!(!c.workspaces.restart_per_monitor);
+        assert_eq!(c.power.lock, "my-lock --now");
+    }
+
+    #[test]
+    fn broken_files_and_values_are_refused() {
+        assert!(edit_text("[audio\nstep = 5", &[Change::int("audio", "step", 2)]).is_err());
+        assert!(edit_text("[audio]\nstep = 5\n", &[Change::text("audio", "step", "loud")]).is_err());
+    }
+
+    #[test]
+    fn checks() {
+        assert!(label_problem("一").is_none());
+        assert!(label_problem("a b").is_some() && label_problem("a:b").is_some() && label_problem("").is_some());
+        assert!(labels_problem(&["a".into(), "a".into()]).is_some());
+        let ok = Launcher::default().web;
+        assert!(web_problem(&ok).is_none());
+        let mut bad = ok.clone();
+        bad[1].key = bad[0].key.clone();
+        assert!(web_problem(&bad).is_some());
+        let mut bad = ok;
+        bad[0].url = "ftp://x".into();
+        assert!(web_problem(&bad).is_some());
     }
 }
