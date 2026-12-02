@@ -1,0 +1,553 @@
+/* papershell — generated per theme. Tokens like {{bg}} are filled in from theme.rs. */
+
+/* ── Reset GTK's default (Adwaita) look ──────────────────────────── */
+/* Bare `*` has the lowest specificity, so every rule below wins over it.
+   Safe because every window in this process is a papershell window. */
+* {
+  all: unset;
+}
+
+window.papershell {
+  background-color: {{bg}};
+  color: {{text}};
+  font-family: "Inter", sans-serif;
+  font-size: 13px;
+}
+
+/* Small tracked uppercase label — the Skyward signature. */
+.label-mono {
+  font-family: "JetBrains Mono", "JetBrainsMono Nerd Font", monospace;
+  font-size: 11px;
+  letter-spacing: 2.6px;
+}
+
+/* ── Bar ─────────────────────────────────────────────────────────── */
+.bar {
+  border-bottom: 1px solid {{line}};
+}
+
+/* Cells are separated by hairlines, like Skyward's header. */
+.bar .cell {
+  padding: 0 18px;
+}
+.bar .cell + .cell,
+.bar .spacer + .cell {
+  border-left: 1px solid {{line}};
+}
+
+/* Workspaces */
+.bar .workspaces {
+  padding: 0 6px;
+}
+.bar .ws {
+  padding: 0 12px;
+  color: {{muted}};
+  opacity: 0.55;
+  transition: color 120ms ease, opacity 120ms ease, box-shadow 120ms ease;
+}
+.bar .ws.occupied {
+  opacity: 1;
+}
+.bar .ws:hover {
+  color: {{text}};
+  opacity: 1;
+}
+.bar .ws.active {
+  color: {{text}};
+  opacity: 1;
+  box-shadow: inset 0 -2px 0 {{text}};
+}
+.bar .ws.urgent {
+  color: {{red}};
+  opacity: 1;
+}
+
+/* Segmented control (LIGHT | DARK), like Skyward's Appearance setting */
+.segmented {
+  border: 1px solid {{line}};
+}
+.segmented .seg {
+  padding: 3px 10px;
+  color: {{muted}};
+  font-size: 10px;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.segmented .seg + .seg {
+  border-left: 1px solid {{line}};
+}
+.segmented .seg:hover {
+  color: {{text}};
+}
+.segmented .seg.selected {
+  background-color: {{solid_bg}};
+  color: {{solid_fg}};
+}
+
+/* Clock */
+.bar .date {
+  color: {{muted}};
+}
+.bar .time {
+  color: {{text}};
+  margin-left: 14px;
+}
+
+/* Status square (e.g. "synced"), Skyward's little green block */
+.status-dot {
+  min-width: 7px;
+  min-height: 7px;
+  background-color: {{green}};
+}
+
+/* ── Workspaces: Japanese labels ─────────────────────────────────── */
+.bar .ws-label {
+  font-family: "Noto Sans CJK JP", sans-serif;
+  font-size: 15px;
+}
+
+/* ── Shared bits ─────────────────────────────────────────────────── */
+.muted-label { color: {{muted}}; }
+.value { color: {{text}}; }
+.warn { color: {{red}}; }
+.icon {
+  font-family: "JetBrainsMono Nerd Font", monospace;
+  font-size: 15px;
+}
+
+/* Clickable bar cells */
+.bar .audio,
+.bar .power {
+  transition: background-color 120ms ease;
+}
+.bar .audio:hover,
+.bar .power:hover {
+  background-color: {{surface}};
+}
+.bar .power {
+  padding: 0 18px;
+  color: {{text}};
+}
+
+/* Segment meter — Skyward's hairline progress boxes */
+.meter-cell {
+  min-width: 7px;
+  min-height: 5px;
+  margin-right: 3px;
+  border: 1px solid {{line}};
+}
+.meter-cell.on {
+  background-color: {{text}};
+  border-color: {{text}};
+}
+.bar .audio.is-muted .muted-label { color: {{red}}; }
+.bar .audio.is-muted .meter-cell.on {
+  background-color: {{muted}};
+  border-color: {{muted}};
+}
+
+/* ── Panels ──────────────────────────────────────────────────────── */
+.panel-frame {
+  background-color: {{bg}};
+  border: 1px solid {{line}};
+  border-top-width: 0;
+}
+.section {
+  padding: 18px 20px;
+}
+.section + .section,
+.section + .power-list {
+  border-top: 1px solid {{line}};
+}
+.section-title {
+  color: {{muted}};
+  font-size: 10px;
+}
+.device-name {
+  color: {{text}};
+  font-size: 14px;
+}
+.hint {
+  color: {{muted}};
+}
+
+/* Slider */
+scale {
+  min-height: 20px;
+}
+scale trough {
+  min-height: 2px;
+  background-color: {{line}};
+}
+scale highlight {
+  min-height: 2px;
+  background-color: {{text}};
+}
+scale slider {
+  min-width: 14px;
+  min-height: 14px;
+  margin: -6px;
+  border-radius: 50%;
+  background-color: {{bg}};
+  border: 1px solid {{text}};
+  transition: background-color 120ms ease;
+}
+scale:hover slider {
+  background-color: {{surface}};
+}
+.slider-row.muted scale highlight {
+  background-color: {{muted}};
+}
+.slider-row .value {
+  min-width: 28px;
+}
+
+/* Outline button — Skyward's EDIT / SET PIN */
+.btn-outline {
+  border: 1px solid {{line}};
+  padding: 6px 12px;
+  color: {{text}};
+}
+.btn-outline .label-mono { font-size: 10px; }
+.btn-outline:hover { border-color: {{text}}; }
+.btn-outline.active {
+  background-color: {{solid_bg}};
+  border-color: {{solid_bg}};
+  color: {{solid_fg}};
+}
+
+/* Device picker */
+.device-list {
+  border: 1px solid {{line}};
+}
+.device-row {
+  padding: 9px 12px;
+  color: {{muted}};
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.device-row + .device-row {
+  border-top: 1px solid {{line}};
+}
+.device-row:hover {
+  background-color: {{surface}};
+  color: {{text}};
+}
+.device-row.selected { color: {{text}}; }
+.device-row .mark {
+  min-width: 7px;
+  min-height: 7px;
+  border: 1px solid {{line}};
+}
+.device-row.selected .mark {
+  background-color: {{green}};
+  border-color: {{green}};
+}
+
+/* Power rows */
+.power-row {
+  padding: 15px 20px;
+  color: {{text}};
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.power-row + .power-row {
+  border-top: 1px solid {{line}};
+}
+.power-row:hover { background-color: {{surface}}; }
+.power-row.danger { color: {{red}}; }
+.power-row.confirm {
+  background-color: {{solid_bg}};
+  color: {{solid_fg}};
+}
+.power-row.danger.confirm {
+  background-color: {{red}};
+  color: {{bg}};
+}
+
+/* Solid button — Skyward's black LOG PAYMENT button */
+.btn-solid {
+  background-color: {{solid_bg}};
+  color: {{solid_fg}};
+  padding: 6px 20px;
+  transition: opacity 120ms ease;
+}
+.btn-solid .label-mono { font-size: 10px; }
+.btn-solid:hover { opacity: 0.85; }
+
+/* ── Wallpaper picker ────────────────────────────────────────────── */
+.picker-frame {
+  background-color: {{bg}};
+  border: 1px solid {{line}};
+}
+.picker-head {
+  padding: 12px 18px;
+  border-bottom: 1px solid {{line}};
+}
+.picker-head .segmented .seg { font-size: 10px; }
+.picker-title {
+  color: {{text}};
+  font-size: 13px;
+}
+.picker-strip {
+  padding: 16px 18px;
+}
+.wp-item {
+  padding: 6px;
+  border: 1px solid transparent;
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+.wp-item:hover { background-color: {{surface}}; }
+.wp-item.selected { border-color: {{text}}; }
+.wp-thumb { border: 1px solid {{line}}; }
+/* Green square = the wallpaper currently set on this screen (Skyward's "synced" block) */
+.wp-current {
+  min-width: 8px;
+  min-height: 8px;
+  margin: 8px;
+  background-color: {{green}};
+  border: 1px solid {{bg}};
+}
+.wp-name {
+  color: {{muted}};
+  font-size: 10px;
+  letter-spacing: 1.6px;
+}
+.wp-item.selected .wp-name { color: {{text}}; }
+/* Brightness tag: fixed ink/paper colors so "DARK" always looks dark */
+.wp-tag {
+  font-size: 10px;
+  letter-spacing: 1.6px;
+  padding: 1px 6px;
+  border: 1px solid #cdcac3;
+}
+.wp-tag.dark {
+  background-color: #111111;
+  border-color: #111111;
+  color: #f3f2ee;
+}
+.wp-tag.light {
+  background-color: #f3f2ee;
+  color: #111111;
+}
+
+/* ── Launcher ────────────────────────────────────────────────────── */
+.launcher-frame {
+  background-color: {{bg}};
+  border: 1px solid {{line}};
+}
+.launcher-search {
+  padding: 18px 22px;
+  border-bottom: 1px solid {{line}};
+}
+.launcher-search .icon { font-size: 16px; }
+.launcher-entry {
+  font-size: 20px;
+  color: {{text}};
+  caret-color: {{text}};
+}
+.launcher-entry placeholder,
+.launcher-entry > text > placeholder { color: {{muted}}; }
+.launcher-entry selection { background-color: {{solid_bg}}; color: {{solid_fg}}; }
+.launcher-list {
+  padding: 6px 10px 10px 10px;
+}
+.launcher-section {
+  padding: 14px 12px 6px 12px;
+}
+.launcher-row {
+  padding: 8px 12px;
+  transition: background-color 80ms ease;
+}
+.launcher-row:hover { background-color: {{surface}}; }
+.launcher-row.selected {
+  background-color: {{surface}};
+  box-shadow: inset 2px 0 0 {{text}};
+}
+/* Hairline icon squares — like the icon boxes on Skyward's cards */
+.icon-tile {
+  min-width: 30px;
+  min-height: 30px;
+  border: 1px solid {{line}};
+  background-color: {{bg}};
+}
+.icon-tile .icon { font-size: 14px; color: {{text}}; }
+.row-title {
+  color: {{text}};
+  font-size: 14px;
+}
+.row-subtitle {
+  color: {{muted}};
+  font-size: 13px;
+  margin-left: 4px;
+}
+.row-accessory {
+  color: {{muted}};
+  font-size: 10px;
+}
+.launcher-empty { padding: 18px 12px; }
+.launcher-preview {
+  padding: 18px 20px;
+  border-left: 1px solid {{line}};
+}
+.preview-image { border: 1px solid {{line}}; }
+.preview-text {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 11px;
+  color: {{text}};
+}
+.preview-icon { min-width: 96px; min-height: 96px; }
+.launcher-foot {
+  padding: 10px 22px;
+  border-top: 1px solid {{line}};
+}
+
+/* ── Dashboard ───────────────────────────────────────────────────── */
+.dash-frame {
+  background-color: {{bg}};
+  border: 1px solid {{line}};
+  padding: 30px 32px 32px 32px;
+}
+.dash-greeting {
+  color: {{text}};
+  font-size: 34px;
+}
+.dash-clock {
+  color: {{text}};
+  font-size: 30px;
+  letter-spacing: 1px;
+}
+/* Joined cards with shared hairlines, like Skyward's Today grid */
+.dash-grid {
+  border-top: 1px solid {{line}};
+  border-left: 1px solid {{line}};
+}
+.dash-card {
+  border-right: 1px solid {{line}};
+  border-bottom: 1px solid {{line}};
+  min-width: 300px;
+  min-height: 236px;
+}
+.card-head {
+  padding: 13px 20px;
+  border-bottom: 1px solid {{line}};
+}
+.card-title { font-size: 11px; }
+.card-body { padding: 18px 20px 16px 20px; }
+
+/* Accent per card: title color + tinted icon square */
+.icon-tile.big { min-width: 46px; min-height: 46px; }
+.icon-tile.tinted { border-color: transparent; }
+.icon-tile.big .icon { font-size: 18px; }
+.accent-blue .card-title, .accent-blue .tinted .icon { color: {{blue}}; }
+.accent-blue .tinted { background-color: {{blue_tint}}; }
+.accent-green .card-title, .accent-green .tinted .icon { color: {{green}}; }
+.accent-green .tinted { background-color: {{green_tint}}; }
+.accent-purple .card-title, .accent-purple .tinted .icon { color: {{purple}}; }
+.accent-purple .tinted { background-color: {{purple_tint}}; }
+.accent-ochre .card-title, .accent-ochre .tinted .icon { color: {{ochre}}; }
+.accent-ochre .tinted { background-color: {{ochre_tint}}; }
+.accent-np .card-title, .accent-np .tinted .icon { color: {{pink}}; }
+.accent-np .tinted { background-color: {{pink_tint}}; }
+
+.dash-value {
+  color: {{text}};
+  font-size: 34px;
+}
+.dash-unit {
+  color: {{muted}};
+  font-size: 15px;
+}
+.dash-second {
+  color: {{rust}};
+  font-size: 14px;
+}
+.dash-foot { font-size: 10px; }
+
+/* Memory: Skyward segment boxes in purple */
+.dash-meter .meter-cell {
+  min-width: 8px;
+  min-height: 20px;
+  margin-right: 3px;
+}
+.accent-purple .dash-meter .meter-cell.on {
+  background-color: {{purple}};
+  border-color: {{purple}};
+}
+
+/* Now playing */
+.np-art { border: 1px solid {{line}}; }
+.np-title {
+  color: {{text}};
+  font-size: 22px;
+}
+.np-artist {
+  color: {{text}};
+  font-size: 15px;
+}
+.np-album {
+  color: {{muted}};
+  font-size: 13px;
+}
+.np-btn, .np-play {
+  min-width: 40px;
+  min-height: 40px;
+  border: 1px solid {{line}};
+  color: {{text}};
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+.np-btn:hover { border-color: {{text}}; }
+.np-btn .icon, .np-play .icon { font-size: 13px; }
+.np-play { min-width: 64px; }
+
+/* ── Polkit prompt ───────────────────────────────────────────────── */
+.auth-frame {
+  background-color: {{bg}};
+  border: 1px solid {{line}};
+}
+.auth-head {
+  padding: 22px 24px 18px 24px;
+  border-bottom: 1px solid {{line}};
+}
+.auth-message {
+  color: {{text}};
+  font-size: 15px;
+}
+.auth-details {
+  padding: 14px 24px;
+  border-bottom: 1px solid {{line}};
+}
+.auth-key {
+  color: {{muted}};
+  font-size: 10px;
+  padding-top: 2px;
+}
+.auth-val {
+  color: {{text}};
+  font-family: "JetBrains Mono", monospace;
+  font-size: 12px;
+}
+.auth-body {
+  padding: 18px 24px 6px 24px;
+}
+.auth-user {
+  color: {{text}};
+  font-size: 10px;
+}
+.auth-entry {
+  border: 1px solid {{line}};
+  padding: 10px 12px;
+  font-size: 15px;
+  color: {{text}};
+  caret-color: {{text}};
+}
+.auth-entry:focus-within { border-color: {{text}}; }
+.auth-entry:disabled { color: {{muted}}; }
+.auth-entry selection { background-color: {{solid_bg}}; color: {{solid_fg}}; }
+.auth-status {
+  color: {{muted}};
+  font-size: 12px;
+  min-height: 16px;
+}
+.auth-status.warn { color: {{red}}; }
+.auth-foot {
+  padding: 12px 24px 20px 24px;
+}
+.auth-foot button:disabled { opacity: 0.4; }

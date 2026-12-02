@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Capture the top of both monitors as four 1280px-wide crops (readable at a glance).
+#   scripts/shot [out_dir] [height]
+# Monitors: DP-2 at x=0, DP-0 at x=2560 (see ~/.config/bspwm/bspwmrc).
+set -euo pipefail
+out=${1:-${XDG_RUNTIME_DIR:-/tmp}/papershell-shots}
+h=${2:-38}
+mkdir -p "$out"
+i=0
+for x in 0 1280 2560 3840; do
+  name=$(printf '%s' "dp2-left dp2-right dp0-left dp0-right" | cut -d' ' -f$((i + 1)))
+  maim -g "1280x${h}+${x}+0" "$out/$name.png"
+  i=$((i + 1))
+done
+ls "$out"/*.png

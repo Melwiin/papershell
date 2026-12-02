@@ -1,0 +1,621 @@
+//! The running shell: owns config, stylesheet, theme, bars, panels and hot reload.
+
+use std::cell::{Cell, RefCell};
+use std::rc::{Rc, Weak};
+use std::time::Duration;
+
+use gtk::{gdk, gio, glib, prelude::*};
+
+use crate::audio::{AudioCell, AudioCtl, AudioPanel};
+use crate::bar::Bar;
+use crate::config::{self, Config};
+use crate::launcher::model::ShellCmd;
+use crate::launcher::{self, Launcher};
+use crate::panel::{self, Panel};
+use crate::picker::{self, Picker, Target};
+use crate::power::{self, PowerPanel};
+use crate::state::State;
+use crate::theme::{self, Theme};
+use crate::wallpaper::{self, Fill};
+use crate::{bspwm, hotreload, util, workspaces};
+
+pub struct Shell {
+    provider: gtk::CssProvider,
+    /// CSS template — the source file on disk in dev, else the built-in copy.
+    css_template: RefCell<String>,
+    theme: Cell<Theme>,
+    config: RefCell<Config>,
+    bars: RefCell<Vec<Rc<Bar>>>,
+    audio: Rc<AudioCtl>,
+    audio_cells: RefCell<Vec<Rc<AudioCell>>>,
+    audio_ui: Rc<AudioPanel>,
+    audio_panel: Rc<Panel>,
+    power_ui: Rc<PowerPanel>,
+    power_panel: Rc<Panel>,
+    power_cells: RefCell<Vec<gtk::Button>>,
+    picker: Rc<Picker>,
+    launcher: Rc<Launcher>,
+    dashboard: Rc<crate::dashboard::Dashboard>,
+    /// Polkit authentication agent (password prompts for admin actions).
+    polkit: RefCell<Option<Rc<crate::polkit::Agent>>>,
+    /// Monitor the picker was opened on.
+    picker_monitor: RefCell<String>,
+    /// We are the XSETTINGS manager (live GTK theme/cursor for other apps).
+    xsettings: RefCell<Option<crate::xsettings::XSettings>>,
+    /// File monitors must stay alive to keep delivering events.
+    watchers: RefCell<Vec<gio::FileMonitor>>,
+}
+
+/// Load config, falling back to defaults (and saying why) if the file is broken.
+pub fn load_config() -> Config {
+    config::load().unwrap_or_else(|e| {
+        eprintln!("papershell: config error, using defaults: {e}");
+        Config::default()
+    })
+}
+
+impl Shell {
+    pub fn start(app: &gtk::Application) -> Rc<Self> {
+        let display = gdk::Display::default().expect("no display");
+        let provider = gtk::CssProvider::new();
+        gtk::style_context_add_provider_for_display(&display, &provider, gtk::STYLE_PROVIDER_PRIORITY_USER);
+        provider.connect_parsing_error(|_, section, err| {
+            eprintln!("papershell: CSS {}: {err}", section.to_str());
+        });
+
+        let css_source = hotreload::css_source();
+        let template = css_source
+            .as_deref()
+            .and_then(|p| std::fs::read_to_string(p).ok())
+            .unwrap_or_else(|| theme::CSS_TEMPLATE.to_owned());
+
+        let config = load_config();
+        workspaces::apply(&config.workspaces);
+        let audio = AudioCtl::start(config.audio.step, config.audio.max_volume);
+
+        let shell = Rc::new_cyclic(|weak: &Weak<Shell>| {
+            let audio_ui = AudioPanel::new(&audio);
+            let audio_panel = Panel::new(app, "audio", 400, &audio_ui.widget);
+
+            let w = weak.clone();
+            let power_ui = PowerPanel::new(move |action| {
+                if let Some(s) = w.upgrade() {
+                    s.close_panels();
+                    power::perform(action, &s.config.borrow().power, s.theme.get().palette());
+                }
+            });
+            let power_panel = Panel::new(app, "power", 300, &power_ui.widget);
+            let w = weak.clone();
+            power_panel.connect_hide(move || {
+                if let Some(s) = w.upgrade() {
+                    s.power_ui.disarm();
+                }
+            });
+
+            let w1 = weak.clone();
+            let w2 = weak.clone();
+            let w3 = weak.clone();
+            let picker = Picker::new(
+                app,
+                picker::Callbacks {
+                    preview: Box::new(move |path, target| {
+                        if let Some(s) = w1.upgrade() {
+                            s.preview_wallpaper(path, target);
+                        }
+                    }),
+                    commit: Box::new(move |path, target| {
+                        if let Some(s) = w2.upgrade() {
+                            s.commit_wallpaper(path, target);
+                        }
+                    }),
+                    cancel: Box::new(move || {
+                        if let Some(s) = w3.upgrade() {
+                            s.apply_wallpapers();
+                        }
+                    }),
+                },
+            );
+
+            let w1 = weak.clone();
+            let w2 = weak.clone();
+            let launcher = Launcher::new(
+                app,
+                launcher::Callbacks {
+                    commands: Box::new(move || match w1.upgrade() {
+                        Some(s) => s.launcher_commands(),
+                        None => Vec::new(),
+                    }),
+                    shell: Box::new(move |cmd| {
+                        if let Some(s) = w2.upgrade() {
+                            s.run_shell_cmd(cmd);
+                        }
+                    }),
+                },
+            );
+
+            Shell {
+                provider,
+                css_template: RefCell::new(template),
+                theme: Cell::new(State::load().theme),
+                config: RefCell::new(config),
+                bars: RefCell::default(),
+                audio: audio.clone(),
+                audio_cells: RefCell::default(),
+                audio_ui,
+                audio_panel,
+                power_ui,
+                power_panel,
+                power_cells: RefCell::default(),
+                xsettings: RefCell::new(match crate::xsettings::XSettings::start() {
+                    Ok(x) => Some(x),
+                    Err(e) => {
+                        eprintln!("papershell: not managing XSETTINGS: {e}");
+                        None
+                    }
+                }),
+                picker,
+                launcher,
+                dashboard: crate::dashboard::Dashboard::new(app, State::load().theme),
+                polkit: RefCell::default(),
+                picker_monitor: RefCell::default(),
+                watchers: RefCell::default(),
+            }
+        });
+
+        // Polkit agent: prompts appear on the focused monitor.
+        let weak = Rc::downgrade(&shell);
+        let agent = crate::polkit::Agent::start(app, move || weak.upgrade()?.focused_bar().map(|b| b.mon));
+        *shell.polkit.borrow_mut() = Some(agent);
+
+        // Theme buttons in every bar call back into the shell.
+        let weak = Rc::downgrade(&shell);
+        let on_theme: Rc<dyn Fn(Theme)> = Rc::new(move |t| {
+            if let Some(s) = weak.upgrade() {
+                s.set_theme(t);
+            }
+        });
+
+        let monitors = display.monitors();
+        for i in 0..monitors.n_items() {
+            let Some(m) = monitors.item(i).and_downcast::<gdk::Monitor>() else { continue };
+            let mon_x = m.geometry().x();
+
+            let weak = Rc::downgrade(&shell);
+            let audio_cell = AudioCell::new(&shell.audio, move |cell| {
+                if let Some(s) = weak.upgrade() {
+                    s.toggle_panel(&s.audio_panel, panel::right_edge(cell, mon_x));
+                }
+            });
+            let weak = Rc::downgrade(&shell);
+            let power_cell = power::cell(move |b| {
+                if let Some(s) = weak.upgrade() {
+                    s.power_ui.refresh();
+                    s.toggle_panel(&s.power_panel, panel::right_edge(b, mon_x));
+                }
+            });
+
+            let bar = Bar::new(
+                app,
+                &m,
+                on_theme.clone(),
+                vec![audio_cell.widget.clone().upcast()],
+                vec![power_cell.clone().upcast()],
+            );
+            shell.power_cells.borrow_mut().push(power_cell);
+            shell.bars.borrow_mut().push(bar);
+            shell.audio_cells.borrow_mut().push(audio_cell);
+        }
+
+        shell.set_theme(shell.theme.get());
+
+        // Games that re-create their window stay on their own desktop.
+        bspwm::keep_windows_home();
+
+        // Workspaces
+        let weak = Rc::downgrade(&shell);
+        bspwm::subscribe(move |reports| {
+            let Some(s) = weak.upgrade() else { return };
+            for bar in s.bars.borrow().iter() {
+                if let Some(r) = reports.iter().find(|r| r.name == bar.monitor) {
+                    bar.set_workspaces(&r.desktops);
+                }
+            }
+        });
+
+        // Panels close when focus moves elsewhere.
+        let weak = Rc::downgrade(&shell);
+        bspwm::on_focus_change(move || {
+            if let Some(s) = weak.upgrade() {
+                s.close_panels();
+            }
+        });
+
+        // Clock
+        let weak = Rc::downgrade(&shell);
+        glib::timeout_add_seconds_local(1, move || {
+            let Some(s) = weak.upgrade() else { return glib::ControlFlow::Break };
+            for bar in s.bars.borrow().iter() {
+                bar.tick();
+            }
+            glib::ControlFlow::Continue
+        });
+
+        shell.rescan_wallpapers();
+        shell.launcher.ensure_index();
+        shell.setup_watchers(css_source);
+        watch_monitors(&display);
+        shell
+    }
+
+    fn panels(&self) -> [&Rc<Panel>; 2] {
+        [&self.audio_panel, &self.power_panel]
+    }
+
+    fn toggle_panel(&self, which: &Rc<Panel>, x_right: i32) {
+        for p in self.panels() {
+            if !Rc::ptr_eq(p, which) {
+                p.hide();
+            }
+        }
+        which.toggle_at(x_right);
+    }
+
+    /// Open/close a panel by name under the bar of the focused monitor (for hotkeys).
+    pub fn toggle_panel_named(&self, name: &str) -> bool {
+        let focused = std::process::Command::new("bspc")
+            .args(["query", "-M", "-m", "focused", "--names"])
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
+            .unwrap_or_default();
+        let bars = self.bars.borrow();
+        let i = bars.iter().position(|b| b.monitor == focused).unwrap_or(0);
+        let Some(bar) = bars.get(i) else { return false };
+        match name {
+            "audio" => {
+                let cells = self.audio_cells.borrow();
+                let Some(c) = cells.get(i) else { return false };
+                self.toggle_panel(&self.audio_panel, panel::right_edge(&c.widget, bar.x));
+            }
+            "power" => {
+                let cells = self.power_cells.borrow();
+                let Some(c) = cells.get(i) else { return false };
+                self.power_ui.refresh();
+                self.toggle_panel(&self.power_panel, panel::right_edge(c, bar.x));
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    pub fn close_panels(&self) {
+        for p in self.panels() {
+            p.hide();
+        }
+        self.picker.cancel();
+        self.launcher.hide();
+        self.dashboard.hide();
+    }
+
+    pub fn toggle_dashboard(self: &Rc<Self>) {
+        if self.dashboard.is_open() {
+            self.dashboard.hide();
+            return;
+        }
+        for p in self.panels() {
+            p.hide();
+        }
+        self.picker.cancel();
+        self.launcher.hide();
+        let Some(bar) = self.focused_bar() else { return };
+        self.dashboard.toggle(bar.mon);
+    }
+
+    // ───────────── Launcher ─────────────
+
+    fn focused_bar(&self) -> Option<Rc<Bar>> {
+        let focused = std::process::Command::new("bspc")
+            .args(["query", "-M", "-m", "focused", "--names"])
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
+            .unwrap_or_default();
+        let bars = self.bars.borrow();
+        bars.iter().find(|b| b.monitor == focused).or(bars.first()).cloned()
+    }
+
+    pub fn toggle_launcher(self: &Rc<Self>) {
+        let t = std::time::Instant::now();
+        self.toggle_launcher_inner();
+        crate::util::log_slow("toggle_launcher (total)", t, "");
+    }
+
+    fn toggle_launcher_inner(self: &Rc<Self>) {
+        if self.launcher.is_open() {
+            self.launcher.hide();
+            return;
+        }
+        for p in self.panels() {
+            p.hide();
+        }
+        self.picker.cancel();
+        let Some(bar) = self.focused_bar() else { return };
+        let cfg = self.config.borrow().launcher.clone();
+        self.launcher.toggle(bar.mon, cfg);
+    }
+
+    fn launcher_commands(&self) -> Vec<crate::launcher::model::Item> {
+        let st = self.audio.state();
+        let muted = st.sink().is_some_and(|s| s.mute);
+        let sinks: Vec<_> = st
+            .sinks
+            .iter()
+            .map(|d| crate::launcher::sources::Sink {
+                name: d.name.clone(),
+                description: d.description.clone(),
+                default: d.name == st.default_sink,
+            })
+            .collect();
+        crate::launcher::sources::commands(self.theme.get(), muted, &sinks)
+    }
+
+    fn run_shell_cmd(self: &Rc<Self>, cmd: ShellCmd) {
+        match cmd {
+            ShellCmd::Theme(t) => self.set_theme(t),
+            ShellCmd::ToggleTheme => self.set_theme(self.theme.get().toggled()),
+            ShellCmd::WallpaperPicker => self.toggle_wallpaper_picker(),
+            ShellCmd::Dashboard => self.toggle_dashboard(),
+            ShellCmd::AudioPanel => {
+                self.toggle_panel_named("audio");
+            }
+            ShellCmd::PowerPanel => {
+                self.toggle_panel_named("power");
+            }
+            ShellCmd::ToggleMute => {
+                if let Some(s) = self.audio.state().sink() {
+                    self.audio.toggle_sink_mute(&s.name);
+                }
+            }
+            ShellCmd::SetSink(name) => self.audio.set_default_sink(&name),
+            ShellCmd::Power(a) => power::perform(a, &self.config.borrow().power, self.theme.get().palette()),
+        }
+    }
+
+    // ───────────── Wallpapers ─────────────
+
+    fn wallpaper_dir(&self) -> std::path::PathBuf {
+        wallpaper::expand(&self.config.borrow().wallpaper.dir)
+    }
+
+    /// Rescan the wallpaper folder in the background and refresh the picker.
+    fn rescan_wallpapers(self: &Rc<Self>) {
+        let dir = self.wallpaper_dir();
+        let weak = Rc::downgrade(self);
+        glib::spawn_future_local(async move {
+            let Ok(entries) = gio::spawn_blocking(move || wallpaper::scan_blocking(&dir)).await else { return };
+            if let Some(s) = weak.upgrade() {
+                s.picker.set_entries(entries);
+            }
+        });
+    }
+
+    /// What every monitor should show for the current theme, with `overrides` on top.
+    fn wallpaper_jobs(&self, overrides: &[(String, std::path::PathBuf)]) -> Vec<(crate::x11::Rect, Fill)> {
+        let theme = self.theme.get();
+        let state = State::load();
+        let saved = state.wallpapers.for_theme(theme);
+        self.bars
+            .borrow()
+            .iter()
+            .map(|b| {
+                let chosen = overrides
+                    .iter()
+                    .find(|(m, _)| *m == b.monitor)
+                    .map(|(_, p)| p.clone())
+                    .or_else(|| saved.get(&b.monitor).filter(|p| p.exists()).cloned());
+                let fill = match chosen {
+                    Some(p) => Fill::Image(p),
+                    None => Fill::Color(theme.palette().bg.to_owned()),
+                };
+                (b.mon, fill)
+            })
+            .collect()
+    }
+
+    /// Show the saved wallpapers of the current theme (plain theme color where none is set).
+    pub fn apply_wallpapers(&self) {
+        wallpaper::apply(self.wallpaper_jobs(&[]));
+    }
+
+    fn target_monitors(&self, target: Target) -> Vec<String> {
+        match target {
+            Target::Screen => vec![self.picker_monitor.borrow().clone()],
+            Target::Both => self.bars.borrow().iter().map(|b| b.monitor.clone()).collect(),
+        }
+    }
+
+    fn preview_wallpaper(&self, path: &std::path::Path, target: Target) {
+        let overrides: Vec<_> = self.target_monitors(target).into_iter().map(|m| (m, path.to_path_buf())).collect();
+        wallpaper::apply(self.wallpaper_jobs(&overrides));
+    }
+
+    fn commit_wallpaper(&self, path: &std::path::Path, target: Target) {
+        let theme = self.theme.get();
+        let mut state = State::load();
+        for m in self.target_monitors(target) {
+            state.wallpapers.for_theme_mut(theme).insert(m, path.to_path_buf());
+        }
+        state.save();
+        self.apply_wallpapers();
+    }
+
+    /// Open the picker on the focused monitor, or close it (reverting) if open.
+    pub fn toggle_wallpaper_picker(self: &Rc<Self>) {
+        if self.picker.is_open() {
+            self.picker.cancel();
+            return;
+        }
+        for p in self.panels() {
+            p.hide();
+        }
+        let focused = std::process::Command::new("bspc")
+            .args(["query", "-M", "-m", "focused", "--names"])
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
+            .unwrap_or_default();
+        let bars = self.bars.borrow();
+        let Some(bar) = bars.iter().find(|b| b.monitor == focused).or(bars.first()) else { return };
+        *self.picker_monitor.borrow_mut() = bar.monitor.clone();
+        let current = State::load().wallpapers.for_theme(self.theme.get()).get(&bar.monitor).cloned();
+        let cfg = self.config.borrow().wallpaper.clone();
+        let mon = bar.mon;
+        drop(bars);
+        self.picker.show(mon, &cfg.position, current, cfg.live_preview);
+        self.rescan_wallpapers();
+    }
+
+    fn setup_watchers(self: &Rc<Self>, css_source: Option<std::path::PathBuf>) {
+        let mut watchers = Vec::new();
+
+        // CSS: re-read and re-apply on save.
+        if let Some(path) = css_source {
+            let weak = Rc::downgrade(self);
+            let p = path.clone();
+            watchers.extend(hotreload::watch(&path, Duration::from_millis(60), move || {
+                let Some(s) = weak.upgrade() else { return };
+                match std::fs::read_to_string(&p) {
+                    Ok(css) => {
+                        *s.css_template.borrow_mut() = css;
+                        s.apply_css();
+                        eprintln!("papershell: CSS reloaded");
+                    }
+                    Err(e) => eprintln!("papershell: reading {}: {e}", p.display()),
+                }
+            }));
+            eprintln!("papershell: live CSS from {}", path.display());
+        }
+
+        // Config: apply on save.
+        let weak = Rc::downgrade(self);
+        watchers.extend(hotreload::watch(&config::path(), Duration::from_millis(150), move || {
+            if let Some(s) = weak.upgrade() {
+                s.reload_config();
+            }
+        }));
+
+        // Code: exec into the new binary after a rebuild.
+        if let Some(exe) = hotreload::current_exe() {
+            let e = exe.clone();
+            watchers.extend(hotreload::watch(&exe, Duration::from_millis(400), move || {
+                if hotreload::probe(&e) {
+                    util::kill_tracked();
+                    hotreload::reexec(&e);
+                } else {
+                    eprintln!("papershell: new binary didn't start; keeping the current one");
+                }
+            }));
+        }
+
+        *self.watchers.borrow_mut() = watchers;
+    }
+
+    fn reload_config(&self) {
+        match config::load() {
+            Ok(c) => {
+                workspaces::apply(&c.workspaces);
+                self.audio.step.set(c.audio.step);
+                let max_changed = self.audio.max.replace(c.audio.max_volume) != c.audio.max_volume;
+                *self.config.borrow_mut() = c;
+                if max_changed {
+                    self.audio_ui.invalidate();
+                }
+                eprintln!("papershell: config reloaded");
+            }
+            Err(e) => eprintln!("papershell: config error, keeping previous: {e}"),
+        }
+    }
+
+    pub fn workspaces_config(&self) -> crate::config::Workspaces {
+        self.config.borrow().workspaces.clone()
+    }
+
+    pub fn apply_workspaces(&self) {
+        workspaces::apply(&self.config.borrow().workspaces);
+    }
+
+    pub fn theme(&self) -> Theme {
+        self.theme.get()
+    }
+
+    fn apply_css(&self) {
+        let css = theme::css(&self.css_template.borrow(), self.theme.get().palette());
+        self.provider.load_from_string(&css);
+    }
+
+    pub fn set_theme(&self, t: Theme) {
+        self.theme.set(t);
+        self.apply_css();
+        for bar in self.bars.borrow().iter() {
+            bar.set_theme(t);
+        }
+        self.dashboard.set_theme(t);
+        theme::apply_external(t);
+        if let Some(x) = self.xsettings.borrow_mut().as_mut() {
+            if let Err(e) = x.publish(&crate::xsettings::for_theme(t.palette().dark, theme::CURSOR_THEME, theme::CURSOR_SIZE)) {
+                eprintln!("papershell: xsettings: {e}");
+            }
+        }
+        let mut state = State::load();
+        state.theme = t;
+        state.save();
+        // Each theme remembers its own wallpapers.
+        self.apply_wallpapers();
+    }
+}
+
+/// (connector, x, y, width, height) of every monitor, for change detection.
+fn layout(display: &gdk::Display) -> Vec<(String, i32, i32, i32, i32)> {
+    let ms = display.monitors();
+    let mut v: Vec<_> = (0..ms.n_items())
+        .filter_map(|i| ms.item(i).and_downcast::<gdk::Monitor>())
+        .map(|m| {
+            let g = m.geometry();
+            (m.connector().map(|c| c.to_string()).unwrap_or_default(), g.x(), g.y(), g.width(), g.height())
+        })
+        .collect();
+    v.sort();
+    v
+}
+
+/// When monitors are added, removed or rearranged (xrandr, hotplug), rebuild the
+/// whole shell by exec'ing into ourselves — the same path hot reload uses.
+fn watch_monitors(display: &gdk::Display) {
+    let initial = layout(display);
+    let pending = Rc::new(Cell::new(false));
+    let d = display.clone();
+    let check: Rc<dyn Fn()> = Rc::new(move || {
+        if pending.replace(true) {
+            return;
+        }
+        let (d, pending, initial) = (d.clone(), pending.clone(), initial.clone());
+        // Let xrandr finish (it changes several monitors one after another).
+        glib::timeout_add_local_once(Duration::from_millis(700), move || {
+            pending.set(false);
+            if layout(&d) == initial {
+                return;
+            }
+            eprintln!("papershell: monitor layout changed — rebuilding");
+            if let Some(exe) = hotreload::current_exe() {
+                util::kill_tracked();
+                hotreload::reexec(&exe);
+            }
+        });
+    });
+    let ms = display.monitors();
+    let c = check.clone();
+    ms.connect_items_changed(move |_, _, _, _| c());
+    for i in 0..ms.n_items() {
+        if let Some(m) = ms.item(i).and_downcast::<gdk::Monitor>() {
+            let c = check.clone();
+            m.connect_notify_local(Some("geometry"), move |_, _| c());
+        }
+    }
+}
