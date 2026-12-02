@@ -1,0 +1,10 @@
+//! What the papershell programs share: configuration, theme, saved state and
+//! wallpapers. The shell owns `state.json`; the settings app writes `config.toml`.
+
+pub mod config;
+pub mod hotreload;
+pub mod state;
+pub mod theme;
+pub mod util;
+pub mod wallpaper;
+pub mod workspaces;

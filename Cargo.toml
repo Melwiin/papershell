@@ -1,17 +1,13 @@
-[package]
-name = "papershell"
+[workspace]
+resolver = "3"
+members = ["crates/core", "crates/shell", "crates/settings"]
+
+[workspace.package]
 version = "0.1.0"
 edition = "2024"
 
-[dependencies]
-gdk4-x11 = "0.11"
+[workspace.dependencies]
+papershell-core = { path = "crates/core" }
 gtk = { version = "0.11", package = "gtk4", features = ["v4_20", "gio_v2_80"] }
-nucleo-matcher = "0.3.1"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
-toml = "1"
-x11rb = "0.14"
-
-[dev-dependencies]
-# xtest: only for examples/xsend.rs (input simulation for testing the UI).
-x11rb = { version = "0.14", features = ["xtest"] }

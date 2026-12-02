@@ -19,22 +19,19 @@
 mod audio;
 mod bar;
 mod bspwm;
-mod config;
 mod dashboard;
-mod hotreload;
 mod launcher;
 mod panel;
 mod picker;
 mod polkit;
 mod power;
 mod shell;
-mod state;
-mod theme;
-mod util;
 mod wallpaper;
-mod workspaces;
 mod x11;
 mod xsettings;
+
+// Re-exported at the root so the modules can say `crate::theme` etc.
+use papershell_core::{config, hotreload, state, theme, util, workspaces};
 
 use std::cell::RefCell;
 use std::rc::Rc;

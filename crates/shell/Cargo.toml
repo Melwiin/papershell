@@ -1,0 +1,18 @@
+# The desktop shell: bar, panels, launcher, dashboard, wallpaper picker, polkit agent.
+[package]
+name = "papershell"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+papershell-core.workspace = true
+gtk.workspace = true
+gdk4-x11 = "0.11"
+nucleo-matcher = "0.3.1"
+serde.workspace = true
+serde_json.workspace = true
+x11rb = "0.14"
+
+[dev-dependencies]
+# xtest: only for examples/xsend.rs (input simulation for testing the UI).
+x11rb = { version = "0.14", features = ["xtest"] }

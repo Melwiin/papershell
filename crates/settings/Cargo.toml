@@ -1,0 +1,9 @@
+# The settings app: a normal window that edits config.toml and talks to the shell.
+[package]
+name = "papershell-settings"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+papershell-core.workspace = true
+gtk.workspace = true
