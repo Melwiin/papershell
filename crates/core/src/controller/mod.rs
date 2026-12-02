@@ -5,6 +5,7 @@
 //!   (through hidraw, which a logged-in user may open; no root),
 //! * [`rate`] is about how often they're asked (which does need root).
 
+pub mod rainbow;
 pub mod rate;
 pub mod report;
 
@@ -124,6 +125,11 @@ impl Found {
         fs::read_to_string(self.sys.join("firmware_version")).ok().map(|s| s.trim().trim_start_matches("0x").to_owned())
     }
 
+    /// For setting the light many times.
+    pub fn lamp(&self) -> io::Result<Lamp> {
+        Ok(Lamp { file: OpenOptions::new().read(true).write(true).open(&self.hidraw)?, bus: self.bus })
+    }
+
     fn fake(&self) -> bool {
         self.hidraw == Path::new("/dev/null")
     }
@@ -152,6 +158,17 @@ impl Found {
     /// 0–255 each; both 0 stops it.
     pub fn rumble(&self, strong: u8, weak: u8) -> io::Result<()> {
         self.send(&report::Output::rumble(strong, weak))
+    }
+}
+
+pub struct Lamp {
+    file: File,
+    bus: Bus,
+}
+
+impl Lamp {
+    pub fn set(&mut self, rgb: (u8, u8, u8)) -> io::Result<()> {
+        self.file.write_all(&report::Output::lamp(rgb).wire(self.bus))
     }
 }
 

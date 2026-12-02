@@ -39,10 +39,12 @@ pub struct Workspaces {
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct Controller {
-    /// "system", "color", "battery" or "off".
+    /// "system", "color", "rainbow", "battery" or "off".
     pub light: String,
     /// "#rrggbb"
     pub color: String,
+    /// 1 (30 seconds a round) to 100 (1 second).
+    pub rainbow_speed: u32,
     /// Percent.
     pub brightness: u32,
     /// The lights under the touchpad: "system", "off" or "1" to "5".
@@ -85,6 +87,7 @@ impl Default for Controller {
         Controller {
             light: "system".into(),
             color: "#2f6bff".into(),
+            rainbow_speed: 50,
             brightness: 100,
             player: "system".into(),
             player_brightness: "high".into(),
@@ -357,8 +360,9 @@ over_fullscreen = false
 # PlayStation 5 controllers; see Settings → Input → Controller.
 # "system" leaves a part to the system and games.
 [controller]
-light = "system"          # system, color, battery or off
+light = "system"          # system, color, rainbow, battery or off
 color = "#2f6bff"
+rainbow_speed = 50        # 1 to 100
 brightness = 100
 player = "system"         # system, off, 1 to 5
 player_brightness = "high"

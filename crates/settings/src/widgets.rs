@@ -1,6 +1,6 @@
 //! Building blocks in the Paper/Ink style.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use gtk::{glib, prelude::*};
@@ -170,6 +170,50 @@ pub fn stepper(value: i64, (min, max, step): (i64, i64, i64), unit: &str, f: imp
     b.append(&less);
     b.append(&shown);
     b.append(&more);
+    b
+}
+
+/// A line with a block to drag. `moved` is called all the time, `done` at rest.
+pub fn slider(
+    value: i64,
+    (min, max): (i64, i64),
+    label: impl Fn(i64) -> String + 'static,
+    moved: impl Fn(i64) + 'static,
+    done: impl Fn(i64) + 'static,
+) -> gtk::Box {
+    let b = gtk::Box::new(gtk::Orientation::Horizontal, 16);
+    let scale = gtk::Scale::with_range(gtk::Orientation::Horizontal, min as f64, max as f64, 1.0);
+    scale.add_css_class("set-slider");
+    scale.set_draw_value(false);
+    scale.set_hexpand(true);
+    scale.set_cursor_from_name(Some("pointer"));
+    scale.set_value(value as f64);
+    let shown = mono(&label(value));
+    shown.add_css_class("set-slider-value");
+    shown.set_xalign(1.0);
+    // Saved once it has been still for a moment, however it was moved.
+    let last = Rc::new(Cell::new(value));
+    let timer: Rc<RefCell<Option<gtk::glib::SourceId>>> = Rc::default();
+    let (done, l) = (Rc::new(done), shown.clone());
+    scale.connect_value_changed(move |s| {
+        let v = s.value().round() as i64;
+        if last.replace(v) == v {
+            return;
+        }
+        l.set_text(&label(v));
+        moved(v);
+        if let Some(t) = timer.take() {
+            t.remove();
+        }
+        let (t, done) = (timer.clone(), done.clone());
+        let id = gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(180), move || {
+            t.take();
+            done(v);
+        });
+        timer.replace(Some(id));
+    });
+    b.append(&scale);
+    b.append(&shown);
     b
 }
 

@@ -87,7 +87,7 @@ papershell notify test all
 
 A separate, ordinary window that you can tile next to whatever you're changing. Changes apply at once. It edits the same `config.toml` you can edit by hand and **keeps your comments**. If the file has a mistake, it shows you where instead of overwriting it.
 
-While a PlayStation 5 controller is connected, there's also **Input → Controller**: a live drawing of it that shows its light and everything you press, with polling rate, light bar, player lights, vibration and adaptive triggers. Changing the polling rate (250 Hz to 8 kHz, over USB) needs the kernel module [usb_oc](https://github.com/p0358/usb_oc-dkms); the rest works without root.
+While a PlayStation 5 controller is connected, there's also **Input → Controller**: a live drawing of it that shows its light and everything you press, with polling rate, light bar (any color, or a rainbow), player lights, vibration and adaptive triggers. Changing the polling rate (250 Hz to 8 kHz, over USB) needs the kernel module [usb_oc](https://github.com/p0358/usb_oc-dkms); the rest works without root.
 
 ## 六 &nbsp; Two palettes
 

@@ -241,6 +241,11 @@ fn every_control_writes_its_setting() {
     let c = file().controller;
     assert_eq!((c.brightness, c.player.as_str(), c.rumble, c.keep), (90, "3", 7, true));
     assert_eq!((c.right_trigger.effect.as_str(), c.right_trigger.strength, c.left_trigger.on()), ("click", 5, false));
+    click(&row(&app, "Light bar"), "RAINBOW");
+    settle();
+    find::<gtk::Scale>(&row(&app, "Speed"), |_| true)[0].set_value(80.0);
+    wait_for("the speed", || file().controller.rainbow_speed == 80);
+    assert!(texts(&row(&app, "Speed")).contains("2.0 S"));
     click(&row(&app, "Light bar"), "SYSTEM");
     assert_eq!(file().controller.light, "system");
 

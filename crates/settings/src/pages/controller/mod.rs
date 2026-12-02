@@ -11,11 +11,12 @@ use std::time::Duration;
 use gtk::{gdk, gio, glib, prelude::*};
 use papershell_core::config::{Change, Controller as Settings, Trigger};
 use papershell_core::controller::rate::{self, Module};
+use papershell_core::controller::rainbow::{self, hue};
 use papershell_core::controller::{self, Bus, Found, report};
 use papershell_core::state::State;
 
 use crate::app::App;
-use crate::widgets::{button, choices, field, mono, row, section, segmented, stepper, text, toggle, wide_row};
+use crate::widgets::{button, choices, field, mono, row, section, segmented, slider, stepper, text, toggle, wide_row};
 use art::{Ink, Look};
 use live::Live;
 
@@ -70,10 +71,13 @@ pub fn watch(app: &Rc<App>, changed: impl Fn(&Rc<App>) + 'static) {
 struct Preview {
     area: gtk::DrawingArea,
     look: Rc<Cell<Look>>,
+    /// Speed and brightness, while the light is going round.
+    rainbow: Rc<Cell<Option<(u32, u32)>>>,
 }
 
 impl Preview {
     fn show(&self, s: &Settings, battery: Option<u32>) {
+        self.rainbow.set((s.light == "rainbow").then_some((s.rainbow_speed, s.brightness)));
         let mut l = self.look.get();
         l.light = report::light(s, battery);
         l.leds = report::leds(&s.player).unwrap_or(0);
@@ -187,8 +191,25 @@ fn picture(found: &Found) -> (gtk::Box, Preview) {
     area.connect_map(move |_| *li.borrow_mut() = Some(Live::start(&f)));
     let li = live.clone();
     area.connect_unmap(move |_| *li.borrow_mut() = None);
-    let (l, frames) = (look.clone(), Cell::new(0u32));
-    area.add_tick_callback(move |a, _| {
+    let round: Rc<Cell<Option<(u32, u32)>>> = Rc::default();
+    let (l, frames, r) = (look.clone(), Cell::new(0u32), round.clone());
+    let (phase, last) = (RefCell::new(None::<rainbow::Phase>), Cell::new(0i64));
+    area.add_tick_callback(move |a, clock| {
+        // About 70 a second are enough.
+        let at = clock.frame_time();
+        match r.get() {
+            Some((speed, brightness)) if at - last.get() >= 14_000 => {
+                let period = rainbow::period(speed);
+                let by = Duration::from_micros((at - last.replace(at)).max(0) as u64);
+                let h = phase.borrow_mut().get_or_insert_with(|| rainbow::Phase::new(period)).advance(by, period);
+                let mut look = l.get();
+                look.light = Some(report::dimmed(hue(h), brightness));
+                l.set(look);
+                a.queue_draw();
+            }
+            Some(_) => {}
+            None => *phase.borrow_mut() = None,
+        }
         let Some(now) = live.borrow().as_ref().map(Live::now) else { return glib::ControlFlow::Continue };
         let mut look = l.get();
         // The last digit of an idle stick flickers; that's no reason to draw.
@@ -209,7 +230,7 @@ fn picture(found: &Found) -> (gtk::Box, Preview) {
         }
         glib::ControlFlow::Continue
     });
-    (outer, Preview { area, look })
+    (outer, Preview { area, look, rainbow: round })
 }
 
 fn moved(a: &report::Input, b: &report::Input) -> bool {
@@ -319,7 +340,7 @@ async fn run(argv: &[String]) -> Result<(), String> {
 fn light(ctx: &Rc<Ctx>, s: &Settings) -> gtk::Box {
     let c = ctx.clone();
     let mode = segmented(
-        &choices(&[("system", "SYSTEM"), ("color", "COLOR"), ("battery", "BATTERY"), ("off", "OFF")]),
+        &choices(&[("system", "SYSTEM"), ("color", "COLOR"), ("rainbow", "RAINBOW"), ("battery", "BATTERY"), ("off", "OFF")]),
         &s.light,
         move |v| {
             c.save(&[Change::text("controller", "light", v)]);
@@ -333,7 +354,19 @@ fn light(ctx: &Rc<Ctx>, s: &Settings) -> gtk::Box {
     if s.light == "color" {
         rows.push(wide_row("Color", "", &palette(ctx, s)));
     }
-    if matches!(s.light.as_str(), "color" | "battery") {
+    if s.light == "rainbow" {
+        let (c, d) = (ctx.clone(), ctx.clone());
+        let speed = slider(
+            s.rainbow_speed as i64,
+            (1, 100),
+            |v| format!("{:.1} S", rainbow::period(v as u32)),
+            // The drawing follows at once, the controller when it's saved.
+            move |v| c.preview.show(&Settings { rainbow_speed: v as u32, ..c.settings() }, None),
+            move |v| d.save(&[Change::int("controller", "rainbow_speed", v)]),
+        );
+        rows.push(wide_row("Speed", "Time for one round through all colors.", &speed));
+    }
+    if matches!(s.light.as_str(), "color" | "rainbow" | "battery") {
         let c = ctx.clone();
         let b = stepper(s.brightness as i64, (10, 100, 10), " %", move |v| {
             c.save(&[Change::int("controller", "brightness", v)]);
@@ -341,15 +374,6 @@ fn light(ctx: &Rc<Ctx>, s: &Settings) -> gtk::Box {
         rows.push(row("Brightness", "", &b));
     }
     section("LIGHT", &rows)
-}
-
-/// Hue (0–1) as a full colour.
-fn hue(h: f64) -> (u8, u8, u8) {
-    let f = |n: f64| {
-        let k = (n + h * 6.0) % 6.0;
-        ((1.0 - k.min(4.0 - k).clamp(0.0, 1.0)) * 255.0).round() as u8
-    };
-    (f(5.0), f(3.0), f(1.0))
 }
 
 fn hue_of((r, g, b): (u8, u8, u8)) -> Option<f64> {

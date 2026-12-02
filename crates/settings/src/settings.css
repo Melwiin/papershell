@@ -93,6 +93,20 @@
 .chip .icon-btn { border: none; min-width: 24px; min-height: 24px; }
 .chip .icon-btn .icon { font-size: 10px; }
 
+.set-slider { min-height: 26px; }
+.set-slider trough, .set-slider highlight { border-radius: 0; }
+.set-slider trough { min-height: 1px; background-color: {{line}}; }
+.set-slider highlight { min-height: 3px; margin: -1px 0; background-color: {{text}}; }
+.set-slider slider {
+  min-width: 10px;
+  min-height: 20px;
+  margin: -10px 0;
+  border-radius: 0;
+  background-color: {{solid_bg}};
+}
+.set-slider:focus-visible slider { outline: 1px solid {{text}}; outline-offset: 2px; }
+.set-slider-value { min-width: 64px; color: {{text}}; }
+
 /* ── Displays ────────────────────────────────────────────────────── */
 .set-canvas { background-color: {{bg}}; }
 .set-canvas:focus-visible { outline: 1px solid {{line}}; outline-offset: -3px; }

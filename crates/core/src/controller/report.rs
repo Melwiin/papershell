@@ -1,7 +1,7 @@
 //! The bytes. Layouts as in the kernel's hid-playstation driver; trigger
 //! effects as documented by the community.
 
-use super::Bus;
+use super::{Bus, rainbow};
 use crate::config::{Controller as Settings, Trigger};
 
 // ───────────── What it sends ─────────────
@@ -109,7 +109,6 @@ const MOTORS: usize = 2;
 const R2: usize = 10;
 const L2: usize = 21;
 const REDUCE: usize = 36;
-const SETUP: usize = 41;
 const LED_BRIGHTNESS: usize = 42;
 const LEDS: usize = 43;
 const RGB: usize = 44;
@@ -133,12 +132,16 @@ pub fn light(s: &Settings, battery: Option<u32>) -> Option<(u8, u8, u8)> {
             21..=50 => (255, 110, 0),
             _ => (0, 255, 60),
         },
+        "rainbow" => rainbow::hue(rainbow::clock(rainbow::period(s.rainbow_speed))),
         "off" => return Some((0, 0, 0)),
         _ => return None,
     };
-    let b = s.brightness.min(100);
-    let dim = |v: u8| ((v as u32 * b + 50) / 100) as u8;
-    Some((dim(c.0), dim(c.1), dim(c.2)))
+    Some(dimmed(c, s.brightness))
+}
+
+pub fn dimmed((r, g, b): (u8, u8, u8), percent: u32) -> (u8, u8, u8) {
+    let dim = |v: u8| ((v as u32 * percent.min(100) + 50) / 100) as u8;
+    (dim(r), dim(g), dim(b))
 }
 
 /// The five lights under the touchpad, leftmost in the lowest bit.
@@ -199,6 +202,14 @@ impl Output {
         o
     }
 
+    /// Only the colour of the light.
+    pub fn lamp((r, g, b): (u8, u8, u8)) -> Self {
+        let mut o = Output::new();
+        o.0[F1] = 1 << 2;
+        o.0[RGB..RGB + 3].copy_from_slice(&[r, g, b]);
+        o
+    }
+
     /// `None`: there's nothing to change.
     pub fn from(new: &Settings, old: Option<&Settings>, battery: Option<u32>) -> Option<Self> {
         let mut o = Output::new();
@@ -208,9 +219,7 @@ impl Output {
         let rgb = light(new, battery).or(was(|s| light(s, None).is_some()).then_some(SYSTEM_BLUE));
         if let Some((r, g, bl)) = rgb {
             b[F1] |= 1 << 2;
-            // Ends the fade-in, which would otherwise win.
-            b[F2] |= 1 << 1;
-            b[SETUP] = 1 << 1;
+            // (The driver ended the fade-in when it was connected.)
             b[RGB..RGB + 3].copy_from_slice(&[r, g, bl]);
         }
         let lights = leds(&new.player).or(was(|s| leds(&s.player).is_some()).then_some(0b00100));
@@ -328,7 +337,7 @@ mod tests {
     fn light_and_back() {
         let on = Settings { light: "color".into(), color: "#ff8000".into(), brightness: 50, ..Default::default() };
         let o = Output::from(&on, None, None).unwrap().0;
-        assert_eq!((o[F0], o[F1], o[F2], &o[RGB..]), (0, 4, 2, &[128, 64, 0][..]));
+        assert_eq!((o[F0], o[F1], o[F2], &o[RGB..]), (0, 4, 0, &[128, 64, 0][..]));
         let o = Output::from(&Settings::default(), Some(&on), None).unwrap().0;
         assert_eq!(&o[RGB..], &[0, 0, 0x40]);
         let off = Settings { light: "off".into(), ..Default::default() };
@@ -338,6 +347,16 @@ mod tests {
         for bad in ["", "#12345", "112233", "#zzzzzz", "#ééé"] {
             assert_eq!(color(bad), None);
         }
+    }
+
+    #[test]
+    fn a_lamp_touches_nothing_else() {
+        let o = Output::lamp((1, 2, 3)).0;
+        let set: Vec<usize> = (0..47).filter(|i| o[*i] != 0).collect();
+        assert_eq!(set, [F1, RGB, RGB + 1, RGB + 2]);
+        let r = Settings { light: "rainbow".into(), brightness: 50, ..Default::default() };
+        let (r, g, b) = light(&r, None).unwrap();
+        assert_eq!((r.max(g).max(b), r.min(g).min(b)), (128, 0));
     }
 
     #[test]

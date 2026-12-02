@@ -689,6 +689,9 @@ impl Shell {
                 if max_changed {
                     self.audio_ui.invalidate();
                 }
+                if let Some(c) = self.controllers.borrow().as_ref() {
+                    c.refresh();
+                }
                 eprintln!("papershell: config reloaded");
             }
             Err(e) => eprintln!("papershell: config error, keeping previous: {e}"),
