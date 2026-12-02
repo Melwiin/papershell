@@ -1,6 +1,7 @@
 //! The network client against a stand-in NetworkManager on a private bus.
 
 #[path = "../fake/nm.rs"]
+#[allow(dead_code)]
 mod nm;
 
 use std::cell::RefCell;
@@ -140,7 +141,8 @@ fn network() {
     drop(agent);
 
     // NetworkManager goes away.
-    drop(bus);
+    fake.disown();
+    until("gone", || !st().running && st().networks.is_empty() && st().wired.is_empty());
 }
 
 /// Looks at the real network, changing nothing. Prints no names or addresses.

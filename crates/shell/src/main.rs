@@ -4,7 +4,7 @@
 //!   papershell                 start the shell (bars on every monitor)
 //!   papershell theme [toggle]  switch between Paper and Ink
 //!   papershell theme paper|ink|light|dark
-//!   papershell panel audio|network|power  open/close a panel on the focused monitor
+//!   papershell panel audio|network|bluetooth|power  open/close a panel on the focused monitor
 //!   papershell workspace N     focus workspace N (as numbered in the config)
 //!   papershell send N          move the focused window to workspace N
 //!   papershell dashboard       open/close the dashboard (Super+D)
@@ -25,6 +25,7 @@
 
 mod audio;
 mod bar;
+mod bluetooth;
 mod bspwm;
 mod controller;
 mod dashboard;
@@ -36,10 +37,13 @@ mod launcher;
 mod network;
 mod notifications;
 mod panel;
+mod parts;
 mod picker;
 mod polkit;
 mod power;
 mod shell;
+#[cfg(test)]
+mod test_ui;
 mod wallpaper;
 mod x11;
 mod xsettings;
@@ -57,7 +61,7 @@ use state::State;
 use theme::Theme;
 
 const APP_ID: &str = "dev.papershell.Shell";
-const USAGE: &str = "usage: papershell [theme [toggle|paper|ink|light|dark] | panel audio|network|power | dashboard | launcher | wallpaper [set FILE [--theme paper|ink] [--monitor NAME]] | settings [PAGE] | notify … | notifications … | displays … | restart | workspace N | send N | workspaces | quit]\n";
+const USAGE: &str = "usage: papershell [theme [toggle|paper|ink|light|dark] | panel audio|network|bluetooth|power | dashboard | launcher | wallpaper [set FILE [--theme paper|ink] [--monitor NAME]] | settings [PAGE] | notify … | notifications … | displays … | restart | workspace N | send N | workspaces | quit]\n";
 
 fn main() -> glib::ExitCode {
     // Used by hot reload to check a freshly built binary actually starts.

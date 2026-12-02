@@ -241,8 +241,20 @@ impl Objects {
         method: &str,
         args: Option<glib::Variant>,
     ) -> Result<glib::Variant, glib::Error> {
+        self.call_for(path, interface, method, args, 60_000).await
+    }
+
+    /// With a limit in milliseconds.
+    pub async fn call_for(
+        &self,
+        path: &str,
+        interface: &str,
+        method: &str,
+        args: Option<glib::Variant>,
+        limit: i32,
+    ) -> Result<glib::Variant, glib::Error> {
         self.conn
-            .call_future(Some(self.name), path, interface, method, args.as_ref(), None, gio::DBusCallFlags::NONE, 60_000)
+            .call_future(Some(self.name), path, interface, method, args.as_ref(), None, gio::DBusCallFlags::NONE, limit)
             .await
     }
 

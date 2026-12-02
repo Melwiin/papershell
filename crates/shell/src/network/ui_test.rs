@@ -11,46 +11,19 @@ mod nm;
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
-use std::time::{Duration, Instant};
 
-use gtk::{gdk, glib, prelude::*};
+use gtk::prelude::*;
 use nm::{Bus, FakeNm, until};
 use papershell_core::network::{Link, Network, agent};
-use papershell_core::theme::{self, Theme};
+use papershell_core::theme::Theme;
 
 use super::panel::{Callbacks, NetworkPanel};
 use crate::panel::Panel;
-
-fn find<T: IsA<gtk::Widget>>(root: &impl IsA<gtk::Widget>, want: &dyn Fn(&T) -> bool) -> Vec<T> {
-    let mut v = Vec::new();
-    let mut c = root.as_ref().first_child();
-    while let Some(w) = c {
-        if w.is_visible() {
-            if let Some(x) = w.downcast_ref::<T>().filter(|x| want(x)) {
-                v.push(x.clone());
-            }
-            v.extend(find(&w, want));
-        }
-        c = w.next_sibling();
-    }
-    v
-}
-
-fn texts(w: &impl IsA<gtk::Widget>) -> String {
-    find::<gtk::Label>(w, &|_| true).iter().map(|l| l.text().to_string()).collect::<Vec<_>>().join("|")
-}
-
-fn settle(ms: u64) {
-    let end = Instant::now() + Duration::from_millis(ms);
-    while Instant::now() < end {
-        glib::MainContext::default().iteration(false);
-        std::thread::sleep(Duration::from_millis(2));
-    }
-}
+use crate::test_ui::{Look, find, settle, texts};
 
 struct Ui {
     root: gtk::Box,
-    provider: gtk::CssProvider,
+    look: Look,
 }
 
 impl Ui {
@@ -71,22 +44,6 @@ impl Ui {
     }
     fn entry(&self, name: &str) -> Option<gtk::Entry> {
         find::<gtk::Entry>(&self.row(name), &|_| true).pop()
-    }
-    fn theme(&self, t: Theme) {
-        self.provider.load_from_string(&theme::css(theme::CSS_TEMPLATE, t.palette()));
-        settle(350);
-    }
-    fn shot(&self, name: &str) {
-        let Some(dir) = std::env::var_os("PAPERSHELL_SHOTS") else { return };
-        settle(250);
-        let win = self.root.root().and_downcast::<gtk::Window>().expect("window");
-        let child = win.child().expect("child");
-        let paintable = gtk::WidgetPaintable::new(Some(&child));
-        let snap = gtk::Snapshot::new();
-        paintable.snapshot(&snap, child.width() as f64, child.height() as f64);
-        let node = snap.to_node().expect("node");
-        let texture: gdk::Texture = win.renderer().expect("renderer").render_texture(&node, None);
-        texture.save_to_png(std::path::Path::new(&dir).join(format!("{name}.png"))).expect("png");
     }
 }
 
@@ -110,12 +67,6 @@ fn network_panel() {
     gtk::init().expect("display");
     let app = gtk::Application::new(Some("dev.papershell.NetworkTest"), gtk::gio::ApplicationFlags::NON_UNIQUE);
     app.register(gtk::gio::Cancellable::NONE).expect("app");
-    let provider = gtk::CssProvider::new();
-    gtk::style_context_add_provider_for_display(
-        &gdk::Display::default().unwrap(),
-        &provider,
-        gtk::STYLE_PROVIDER_PRIORITY_USER,
-    );
     let (typing, shown, pages) = (Rc::new(Cell::new(false)), Rc::new(Cell::new(0)), Rc::new(RefCell::new(Vec::new())));
     let (t, s, b) = (typing.clone(), shown.clone(), pages.clone());
     let panel = NetworkPanel::new(
@@ -127,15 +78,15 @@ fn network_panel() {
         },
     );
     let frame = Panel::new(&app, "network-test", 400, &panel.widget);
-    let ui = Ui { root: panel.widget.clone(), provider };
-    ui.theme(Theme::Paper);
+    let ui = Ui { root: panel.widget.clone(), look: Look::new() };
+    ui.look.theme(Theme::Paper);
     panel.opened();
     frame.show_at(520);
     settle(300);
     let (p1, p2) = (Rc::downgrade(&panel), Rc::downgrade(&panel));
     let _agent = agent::start(&net, move |r| p1.upgrade().unwrap().ask(r), move |c| p2.upgrade().unwrap().ask_no_more(c));
     until("a scan", || *fake.scans.borrow() > 0);
-    ui.shot("1-list");
+    ui.look.shot(&ui.root, "1-list");
     assert!(texts(&ui.root).contains("1 GBIT/S · 192.168.1.20"));
     assert!(texts(&ui.row("Northwind")).contains("SAVED"));
 
@@ -145,7 +96,7 @@ fn network_panel() {
     until("Northwind", || texts(&ui.row("Northwind")).contains("CONNECTED"));
     until("an address", || texts(&ui.root).contains("5 GHZ · 866 MBIT/S · 192.168.1.77"));
     ui.click_row("Northwind");
-    ui.shot("2-connected");
+    ui.look.shot(&ui.root, "2-connected");
     ui.click("Northwind", "DISCONNECT");
     until("left", || texts(&ui.row("Northwind")).contains("SAVED"));
     assert!(!texts(&ui.row("Northwind")).contains("DISCONNECT"));
@@ -164,14 +115,14 @@ fn network_panel() {
     ui.click("Blue Door", "SHOW");
     assert!(gtk::prelude::EntryExt::is_visible(&e));
     ui.click("Blue Door", "HIDE");
-    ui.shot("3-password");
+    ui.look.shot(&ui.root, "3-password");
     ui.click("Blue Door", "CONNECT");
     assert!(!typing.get() && ui.entry("Blue Door").is_none());
     until("asked again", || ui.entry("Blue Door").is_some());
     assert!(texts(&ui.row("Blue Door")).contains("doesn't work") && typing.get());
     assert_eq!(ui.entry("Blue Door").unwrap().text(), "");
-    ui.theme(Theme::Ink);
-    ui.shot("4-wrong");
+    ui.look.theme(Theme::Ink);
+    ui.look.shot(&ui.root, "4-wrong");
     let e = ui.entry("Blue Door").unwrap();
     e.set_text("open sesame");
     e.emit_activate();
@@ -199,7 +150,7 @@ fn network_panel() {
     ui.click("printer-4F2A", "CONNECT");
     until("failed", || net.state().failed.is_some());
     settle(150);
-    ui.shot("5-failed");
+    ui.look.shot(&ui.root, "5-failed");
     assert!(texts(&ui.row("printer-4F2A")).contains("FAILED"));
     assert!(texts(&ui.row("printer-4F2A")).contains("didn't answer in time"));
     until("no profile", || net.state().network(b"printer-4F2A").unwrap().saved.is_none());
@@ -222,14 +173,14 @@ fn network_panel() {
     // A network that wants a sign-in.
     fake.set("/org/freedesktop/NetworkManager", "org.freedesktop.NetworkManager", vec![("Connectivity", 2u32.to_variant())]);
     until("sign in", || texts(&ui.root).contains("SIGN IN"));
-    ui.shot("6-portal");
+    ui.look.shot(&ui.root, "6-portal");
     find::<gtk::Button>(&ui.root, &|b| texts(b) == "SIGN IN")[0].emit_clicked();
     assert_eq!(*pages.borrow(), ["http://example.org"]);
 
     // Off.
     find::<gtk::Button>(&ui.root, &|b| texts(b) == "OFF")[0].emit_clicked();
     until("off", || texts(&ui.root).contains("Wi-Fi is off."));
-    ui.shot("7-off");
+    ui.look.shot(&ui.root, "7-off");
     find::<gtk::Button>(&ui.root, &|b| texts(b) == "ON")[0].emit_clicked();
     until("back", || !find::<gtk::Box>(&ui.root, &|b| b.has_css_class("net-row")).is_empty());
     assert!(shown.get() >= 2);

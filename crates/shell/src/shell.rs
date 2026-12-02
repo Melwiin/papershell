@@ -10,6 +10,7 @@ use crate::audio::{AudioCell, AudioCtl, AudioPanel};
 use crate::bar::Bar;
 use crate::config::{self, Config};
 use crate::launcher::model::ShellCmd;
+use crate::bluetooth::{BluetoothPanel, Pairing};
 use crate::network::NetworkPanel;
 use crate::notifications::{Center, Surroundings};
 use crate::launcher::{self, Launcher};
@@ -20,6 +21,7 @@ use crate::state::State;
 use crate::theme::{self, Theme};
 use crate::wallpaper::{self, Fill};
 use crate::{bspwm, hotreload, util, workspaces};
+use papershell_core::bluetooth::{self, Bluetooth};
 use papershell_core::network::{self, Network};
 
 pub struct Shell {
@@ -34,6 +36,7 @@ pub struct Shell {
     audio_ui: Rc<AudioPanel>,
     audio_panel: Rc<Panel>,
     network: Option<NetworkBits>,
+    bluetooth: Option<BluetoothBits>,
     power_ui: Rc<PowerPanel>,
     power_panel: Rc<Panel>,
     power_cells: RefCell<Vec<gtk::Button>>,
@@ -112,6 +115,48 @@ impl NetworkBits {
         );
         let agent = agent.inspect_err(|e| eprintln!("papershell: network passwords: {e}")).ok();
         Ok(NetworkBits { ctl, ui, panel, cells: RefCell::default(), _agent: agent })
+    }
+}
+
+/// The Bluetooth panel and its questions. Missing only without a system bus.
+struct BluetoothBits {
+    ctl: Rc<Bluetooth>,
+    ui: Rc<BluetoothPanel>,
+    panel: Rc<Panel>,
+    cells: RefCell<Vec<gtk::Button>>,
+    _pairing: Rc<Pairing>,
+    _agent: Option<bluetooth::agent::Agent>,
+}
+
+impl BluetoothBits {
+    fn start(app: &gtk::Application, shell: &Weak<Shell>) -> Result<Self, glib::Error> {
+        let ctl = Bluetooth::start(&papershell_core::bus::system()?);
+        let ui = BluetoothPanel::new(&ctl);
+        let panel = Panel::new(app, "bluetooth", 400, &ui.widget);
+        let u = Rc::downgrade(&ui);
+        panel.connect_hide(move || {
+            if let Some(u) = u.upgrade() {
+                u.closed();
+            }
+        });
+        let w = shell.clone();
+        let pairing = Pairing::new(app, &ctl, move || w.upgrade()?.focused_bar().map(|b| b.mon));
+        let (p1, p2) = (Rc::downgrade(&pairing), Rc::downgrade(&pairing));
+        let agent = bluetooth::agent::start(
+            &ctl,
+            move |q| {
+                if let Some(p) = p1.upgrade() {
+                    p.ask(q);
+                }
+            },
+            move || {
+                if let Some(p) = p2.upgrade() {
+                    p.over();
+                }
+            },
+        );
+        let agent = agent.inspect_err(|e| eprintln!("papershell: bluetooth pairing: {e}")).ok();
+        Ok(BluetoothBits { ctl, ui, panel, cells: RefCell::default(), _pairing: pairing, _agent: agent })
     }
 }
 
@@ -212,6 +257,9 @@ impl Shell {
             let network = NetworkBits::start(app, weak)
                 .inspect_err(|e| eprintln!("papershell: network: {e}"))
                 .ok();
+            let bluetooth = BluetoothBits::start(app, weak)
+                .inspect_err(|e| eprintln!("papershell: bluetooth: {e}"))
+                .ok();
 
             Shell {
                 provider,
@@ -224,6 +272,7 @@ impl Shell {
                 audio_ui,
                 audio_panel,
                 network,
+                bluetooth,
                 power_ui,
                 power_panel,
                 power_cells: RefCell::default(),
@@ -298,6 +347,16 @@ impl Shell {
                 });
                 before.push(cell.clone().upcast());
                 n.cells.borrow_mut().push(cell);
+            }
+            if let Some(bt) = &shell.bluetooth {
+                let weak = Rc::downgrade(&shell);
+                let cell = crate::bluetooth::cell(&bt.ctl, move |b| {
+                    if let Some(s) = weak.upgrade() {
+                        s.toggle_bluetooth(panel::right_edge(b, mon_x));
+                    }
+                });
+                before.push(cell.clone().upcast());
+                bt.cells.borrow_mut().push(cell);
             }
             before.push(audio_cell.widget.clone().upcast());
 
@@ -404,7 +463,16 @@ impl Shell {
     fn panels(&self) -> Vec<&Rc<Panel>> {
         let mut v = vec![&self.audio_panel, &self.power_panel];
         v.extend(self.network.as_ref().map(|n| &n.panel));
+        v.extend(self.bluetooth.as_ref().map(|b| &b.panel));
         v
+    }
+
+    fn toggle_bluetooth(&self, x_right: i32) {
+        let Some(b) = &self.bluetooth else { return };
+        if !b.panel.is_open() {
+            b.ui.opened();
+        }
+        self.toggle_panel(&b.panel, x_right);
     }
 
     fn toggle_network(&self, x_right: i32) {
@@ -444,6 +512,11 @@ impl Shell {
                 let Some(n) = &self.network else { return false };
                 let Some(c) = n.cells.borrow().get(i).cloned() else { return false };
                 self.toggle_network(panel::right_edge(&c, bar.x));
+            }
+            "bluetooth" => {
+                let Some(b) = &self.bluetooth else { return false };
+                let Some(c) = b.cells.borrow().get(i).cloned() else { return false };
+                self.toggle_bluetooth(panel::right_edge(&c, bar.x));
             }
             "power" => {
                 let cells = self.power_cells.borrow();

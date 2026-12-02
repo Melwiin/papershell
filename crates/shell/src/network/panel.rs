@@ -11,9 +11,10 @@ use papershell_core::network::agent::Request;
 use papershell_core::network::model::{Network as Found, band};
 use papershell_core::network::{Connectivity, Link, Network, Security, State};
 
-use super::{WIFI, WIRED, connected, set_class, speed, trouble};
+use super::{WIFI, WIRED, connected, speed, trouble};
 use crate::audio::Meter;
 use crate::display_cards::{mono, plain};
+use crate::parts::{OnOff, button, clear, hint, set_class};
 
 const LOCK: &str = "\u{f033e}";
 const LIST_HEIGHT: i32 = 396;
@@ -34,8 +35,7 @@ pub struct NetworkPanel {
     call: Callbacks,
     now: gtk::Box,
     wifi: gtk::Box,
-    on: gtk::Button,
-    off: gtk::Button,
+    switch: OnOff,
     scroller: gtk::ScrolledWindow,
     list: gtk::Box,
     hint: gtk::Label,
@@ -58,28 +58,6 @@ struct Row {
     /// Below the row while it's unfolded.
     detail: gtk::Box,
     entry: RefCell<Option<gtk::Entry>>,
-}
-
-fn button(label: &str, class: &str, f: impl Fn() + 'static) -> gtk::Button {
-    let b = gtk::Button::new();
-    b.add_css_class(class);
-    b.set_cursor_from_name(Some("pointer"));
-    b.set_child(Some(&mono(label, "btn-label")));
-    b.connect_clicked(move |_| f());
-    b
-}
-
-fn clear(b: &gtk::Box) {
-    while let Some(c) = b.first_child() {
-        b.remove(&c);
-    }
-}
-
-fn hint(text: &str) -> gtk::Label {
-    let l = plain(text, "hint");
-    l.set_xalign(0.0);
-    l.set_wrap(true);
-    l
 }
 
 impl Row {
@@ -157,18 +135,9 @@ impl NetworkPanel {
         title.set_xalign(0.0);
         title.set_valign(gtk::Align::Center);
         head.append(&title);
-        let seg = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-        seg.add_css_class("segmented");
-        let segment = |label: &str| {
-            let b = gtk::Button::new();
-            b.add_css_class("seg");
-            b.set_cursor_from_name(Some("pointer"));
-            b.set_child(Some(&mono(label, "btn-label")));
-            seg.append(&b);
-            b
-        };
-        let (on, off) = (segment("ON"), segment("OFF"));
-        head.append(&seg);
+        let n = net.clone();
+        let switch = OnOff::new(move |on| n.set_wifi(on));
+        head.append(&switch.widget);
         wifi.append(&head);
         let hint = hint("");
         wifi.append(&hint);
@@ -190,8 +159,7 @@ impl NetworkPanel {
             call,
             now,
             wifi,
-            on,
-            off,
+            switch,
             scroller,
             list,
             hint,
@@ -200,10 +168,6 @@ impl NetworkPanel {
             scanner: RefCell::default(),
             is_open: Cell::new(false),
         });
-        for (b, v) in [(&p.on, true), (&p.off, false)] {
-            let n = net.clone();
-            b.connect_clicked(move |_| n.set_wifi(v));
-        }
         let weak = Rc::downgrade(&p);
         net.connect(move |st| {
             if let Some(p) = weak.upgrade() {
@@ -315,8 +279,7 @@ impl NetworkPanel {
 
         self.wifi.set_visible(st.wifi.is_some());
         let on = st.wifi_on && !st.wifi_blocked;
-        set_class(&self.on, "selected", on);
-        set_class(&self.off, "selected", !on);
+        self.switch.set(on);
         let listed = on && !st.networks.is_empty();
         self.scroller.set_visible(listed);
         self.hint.set_visible(!listed);

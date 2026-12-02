@@ -9,6 +9,7 @@ use std::rc::Rc;
 use gtk::{gdk, prelude::*};
 use papershell_core::network::{Connectivity, Link, Network, State};
 
+use crate::parts::set_class;
 pub use panel::{Callbacks, NetworkPanel};
 
 const WIRED: &str = "\u{f0200}";
@@ -51,10 +52,6 @@ fn speed(kbit: u32) -> String {
         1..1_000_000 => format!("{} Mbit/s", (kbit + 500) / 1000),
         _ => format!("{} Gbit/s", (kbit / 100_000) as f64 / 10.0),
     }
-}
-
-fn set_class(w: &impl IsA<gtk::Widget>, class: &str, on: bool) {
-    if on { w.add_css_class(class) } else { w.remove_css_class(class) }
 }
 
 /// The bar cell. Click: panel, right click: Wi-Fi on and off.

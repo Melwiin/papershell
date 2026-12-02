@@ -1,15 +1,19 @@
 //! A stand-in for NetworkManager on a private bus: one cable, one Wi-Fi card, a
 //! few networks. Included by tests with `#[path]`; never talks to the real one.
 
+#[path = "service.rs"]
+mod service;
+
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
-use gtk::glib::variant::ObjectPath;
 use gtk::{gio, glib, prelude::*};
-use papershell_core::bus::{self, Props, Tree};
+use papershell_core::bus;
 use papershell_core::network::model::*;
+use service::{Service, p, props};
+pub use service::{Bus, until};
 
 pub const WIFI: &str = "/org/freedesktop/NetworkManager/Devices/2";
 pub const CABLE: &str = "/org/freedesktop/NetworkManager/Devices/1";
@@ -46,8 +50,7 @@ const XML: &str = r#"<node>
 </node>"#;
 
 pub struct FakeNm {
-    conn: gio::DBusConnection,
-    pub tree: RefCell<Tree>,
+    service: Service,
     /// What saved connections contain, passwords included.
     pub saved: RefCell<BTreeMap<String, Settings>>,
     /// The right password of each network.
@@ -57,16 +60,13 @@ pub struct FakeNm {
     agent: RefCell<Option<String>>,
     pub scans: RefCell<u32>,
     next: RefCell<u32>,
-    objects: RefCell<HashMap<String, Vec<gio::RegistrationId>>>,
-    _name: RefCell<Option<gio::OwnerId>>,
 }
 
-fn p(path: &str) -> ObjectPath {
-    bus::path(path)
-}
-
-fn props(pairs: Vec<(&str, glib::Variant)>) -> Props {
-    pairs.into_iter().map(|(k, v)| (k.to_owned(), v)).collect()
+impl std::ops::Deref for FakeNm {
+    type Target = Service;
+    fn deref(&self) -> &Service {
+        &self.service
+    }
 }
 
 fn paths(list: &[&str]) -> glib::Variant {
@@ -76,16 +76,13 @@ fn paths(list: &[&str]) -> glib::Variant {
 impl FakeNm {
     pub fn start(conn: &gio::DBusConnection) -> Rc<Self> {
         let f = Rc::new(FakeNm {
-            conn: conn.clone(),
-            tree: RefCell::default(),
+            service: Service::new(conn, "/org/freedesktop"),
             saved: RefCell::default(),
             passwords: RefCell::default(),
             silent: RefCell::default(),
             agent: RefCell::default(),
             scans: RefCell::new(0),
             next: RefCell::new(1),
-            objects: RefCell::default(),
-            _name: RefCell::default(),
         });
         f.put(MANAGER, NM, props(vec![
             ("Devices", paths(&[CABLE, WIFI])),
@@ -125,42 +122,13 @@ impl FakeNm {
         f.export("/org/freedesktop", "org.freedesktop.DBus.ObjectManager");
         f.export("/org/freedesktop/NetworkManager/AgentManager", "org.freedesktop.NetworkManager.AgentManager");
         f.export(WIFI, WIRELESS);
-        let id = gio::bus_own_name_on_connection(conn, NM, gio::BusNameOwnerFlags::NONE, |_, _| {}, |_, n| panic!("lost {n}"));
-        *f._name.borrow_mut() = Some(id);
+        f.own(NM);
         f
-    }
-
-    fn put(&self, path: &str, iface: &str, props: Props) {
-        self.tree.borrow_mut().entry(path.into()).or_default().insert(iface.into(), props);
     }
 
     fn ip(&self, path: &str, address: &str) {
         let data = vec![props(vec![("address", address.to_variant()), ("prefix", 24u32.to_variant())])].to_variant();
         self.add(path, "org.freedesktop.NetworkManager.IP4Config", props(vec![("AddressData", data)]));
-    }
-
-    fn emit(&self, path: &str, iface: &str, signal: &str, args: glib::Variant) {
-        self.conn.emit_signal(None, path, iface, signal, Some(&args)).expect("emit");
-    }
-
-    /// Put an object there and say so.
-    fn add(&self, path: &str, iface: &str, props: Props) {
-        self.put(path, iface, props.clone());
-        let ifaces = HashMap::from([(iface.to_owned(), props)]);
-        self.emit("/org/freedesktop", "org.freedesktop.DBus.ObjectManager", "InterfacesAdded", (p(path), ifaces).to_variant());
-    }
-
-    fn remove(&self, path: &str, iface: &str) {
-        self.tree.borrow_mut().remove(path);
-        let args = (p(path), vec![iface]).to_variant();
-        self.emit("/org/freedesktop", "org.freedesktop.DBus.ObjectManager", "InterfacesRemoved", args);
-    }
-
-    pub fn set(&self, path: &str, iface: &str, changes: Vec<(&str, glib::Variant)>) {
-        let changes = props(changes);
-        self.tree.borrow_mut().get_mut(path).and_then(|o| o.get_mut(iface)).expect(path).extend(changes.clone());
-        let args = (iface, changes, Vec::<String>::new()).to_variant();
-        self.emit(path, "org.freedesktop.DBus.Properties", "PropertiesChanged", args);
     }
 
     /// An access point. `rsn`: 0 open, 0x188 WPA2, 0x488 WPA3, 0x288 enterprise.
@@ -239,16 +207,14 @@ impl FakeNm {
             })
             .build()
             .expect("export");
-        self.objects.borrow_mut().entry(path.into()).or_default().push(id);
+        self.keep(path, id);
     }
 
     fn call(self: &Rc<Self>, sender: &str, path: &str, method: &str, args: &glib::Variant, inv: gio::DBusMethodInvocation) {
         let text = |i: usize| args.child_value(i).str().unwrap_or_default().to_owned();
         match method {
             "GetManagedObjects" => {
-                let t: HashMap<String, _> = self.tree.borrow().clone();
-                let t: HashMap<ObjectPath, HashMap<String, Props>> = t.into_iter().map(|(k, v)| (p(&k), v)).collect();
-                inv.return_value(Some(&(t,).to_variant()));
+                inv.return_value(Some(&self.managed()));
             }
             "Register" => {
                 *self.agent.borrow_mut() = Some(sender.to_owned());
@@ -292,10 +258,8 @@ impl FakeNm {
             "Delete" => {
                 inv.return_value(None);
                 self.saved.borrow_mut().remove(path);
-                for id in self.objects.borrow_mut().remove(path).unwrap_or_default() {
-                    let _ = self.conn.unregister_object(id);
-                }
-                self.remove(path, CONNECTION);
+                self.unexport(path);
+                self.remove(path);
                 let used = self.tree.borrow().get(ACTIVE_PATH).and_then(|o| bus::object(&o[ACTIVE], "Connection"));
                 if used.as_deref() == Some(path) {
                     self.down(30);
@@ -313,7 +277,7 @@ impl FakeNm {
 
     fn down(&self, state: u32) {
         if self.tree.borrow().contains_key(ACTIVE_PATH) {
-            self.remove(ACTIVE_PATH, ACTIVE);
+            self.remove(ACTIVE_PATH);
             self.set(WIFI, DEVICE, vec![("ActiveConnection", p("/").to_variant()), ("Ip4Config", p("/").to_variant())]);
             self.set(WIFI, WIRELESS, vec![("ActiveAccessPoint", p("/").to_variant())]);
         }
@@ -392,47 +356,5 @@ impl FakeNm {
             .await
             .ok()?;
         bus::get(&bus::interfaces(&r.child_value(0))["802-11-wireless-security"], "psk")
-    }
-}
-
-/// A private bus for the test; gone when dropped.
-pub struct Bus {
-    child: std::process::Child,
-    pub address: String,
-}
-
-impl Bus {
-    pub fn start() -> Bus {
-        use std::io::{BufRead, BufReader};
-        let mut child = std::process::Command::new("dbus-daemon")
-            .args(["--session", "--nofork", "--nopidfile", "--print-address"])
-            .stdout(std::process::Stdio::piped())
-            .spawn()
-            .expect("dbus-daemon");
-        let mut address = String::new();
-        BufReader::new(child.stdout.take().expect("piped")).read_line(&mut address).expect("address");
-        Bus { child, address: address.trim().to_owned() }
-    }
-
-    pub fn connect(&self) -> gio::DBusConnection {
-        let flags = gio::DBusConnectionFlags::AUTHENTICATION_CLIENT | gio::DBusConnectionFlags::MESSAGE_BUS_CONNECTION;
-        gio::DBusConnection::for_address_sync(&self.address, flags, None, gio::Cancellable::NONE).expect("connect")
-    }
-}
-
-impl Drop for Bus {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
-
-/// Run the main loop until `done`, or fail after a few seconds.
-pub fn until(what: &str, mut done: impl FnMut() -> bool) {
-    let end = std::time::Instant::now() + Duration::from_secs(5);
-    while !done() {
-        assert!(std::time::Instant::now() < end, "waiting for: {what}");
-        while glib::MainContext::default().iteration(false) {}
-        std::thread::sleep(Duration::from_millis(2));
     }
 }

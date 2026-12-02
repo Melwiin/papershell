@@ -1,5 +1,5 @@
 //! One bar per monitor. Layout mirrors Skyward's header:
-//!   [ 🔔 ] [ 一 二 三 ] ─────── [ network ] [ VOL ▮▮▮▯▯ 40 ] [ LIGHT | DARK ] [ TUE 01 DEC  17:42 ] [ ⏻ ]
+//!   [ 🔔 ] [ 一 二 三 ] ─────── [ network ] [ bluetooth ] [ VOL ▮▮▮▯▯ 40 ] [ LIGHT | DARK ] [ TUE 01 DEC  17:42 ] [ ⏻ ]
 
 use std::cell::RefCell;
 use std::rc::Rc;
