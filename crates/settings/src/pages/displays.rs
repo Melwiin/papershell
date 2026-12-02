@@ -214,8 +214,9 @@ fn update_bar(app: &Rc<App>) {
         return app.set_bar("", |_| {});
     }
     let problems = layout::check(&d.setup, &d.draft);
-    let first = problems.errors.first().or(problems.warnings.first()).cloned();
-    let bad = !problems.errors.is_empty();
+    let locked = server::allowed().err();
+    let first = locked.clone().or(problems.errors.first().or(problems.warnings.first()).cloned());
+    let bad = locked.is_some() || !problems.errors.is_empty();
     let (apply, discard) = (Rc::downgrade(app), Rc::downgrade(app));
     app.set_bar(&format!("dirty {first:?}"), |bar| {
         say(bar, first.as_deref().unwrap_or("Not applied yet."));

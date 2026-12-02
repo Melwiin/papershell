@@ -99,6 +99,7 @@ pub fn begin(candidate: Profile) -> Result<Begun, String> {
         store(candidate)?;
         return Ok(Begun::Same);
     }
+    server::allowed()?;
     let id = millis();
     let before = Profile::from_setup("before", &setup);
     // Generous until the change is through; a hanging driver still gets undone.

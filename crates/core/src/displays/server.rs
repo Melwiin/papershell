@@ -15,6 +15,26 @@ pub fn simulated() -> Option<PathBuf> {
     std::env::var_os("PAPERSHELL_SCREENS").filter(|v| !v.is_empty()).map(PathBuf::from)
 }
 
+/// Real screens are not changed for now: on 2026-12-02 a rotation through
+/// xrandr hung the NVIDIA driver's display engine and took the session with it.
+/// xrandr makes a change in several steps (it switched one screen off first),
+/// and once the driver hangs nothing that goes through X can undo it — the
+/// watchdog included.
+const LOCKED: Option<&str> =
+    Some("Changing real screens is locked for now: it hung the NVIDIA driver. Nothing is applied.");
+
+/// May screens be changed at all?
+pub fn allowed() -> Result<(), String> {
+    permitted(simulated().is_some())
+}
+
+fn permitted(simulation: bool) -> Result<(), String> {
+    match (simulation, LOCKED) {
+        (false, Some(why)) => Err(why.to_owned()),
+        _ => Ok(()),
+    }
+}
+
 pub fn read() -> Result<Setup, String> {
     match simulated() {
         Some(p) => {
@@ -31,6 +51,7 @@ pub fn execute(setup: &Setup, targets: &[Target]) -> Result<(), String> {
     if args.is_empty() {
         return Ok(());
     }
+    allowed()?;
     if let Some(p) = simulated() {
         if std::env::var_os("PAPERSHELL_SCREENS_FAIL").is_some() {
             return Err("simulated failure".into());
@@ -52,4 +73,15 @@ pub fn execute(setup: &Setup, targets: &[Target]) -> Result<(), String> {
         return Err(format!("xrandr: {}", if why.is_empty() { out.status.to_string() } else { why }));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn real_screens_are_locked_and_simulated_ones_are_not() {
+        assert!(permitted(false).is_err());
+        assert!(permitted(true).is_ok());
+    }
 }
