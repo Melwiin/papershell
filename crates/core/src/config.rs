@@ -18,6 +18,7 @@ pub struct Config {
     pub power: Power,
     pub wallpaper: Wallpaper,
     pub launcher: Launcher,
+    pub notifications: Notifications,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -84,6 +85,58 @@ pub struct Power {
     pub lock_on_suspend: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Notifications {
+    /// Corner of the popups: "top-right", "top-left", "bottom-right", "bottom-left".
+    pub position: String,
+    /// Screen of the popups: "focused" or "main".
+    pub monitor: String,
+    /// How long popups stay.
+    pub seconds: u32,
+    /// … the ones marked as unimportant.
+    pub seconds_low: u32,
+    /// Popups on screen at once; more wait in the hub.
+    pub max: u32,
+    /// Show popups over fullscreen windows (games) too.
+    pub over_fullscreen: bool,
+    /// What to do with particular apps.
+    #[serde(rename = "rule")]
+    pub rules: Vec<NotificationRule>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct NotificationRule {
+    /// The app's name as the hub shows it.
+    pub app: String,
+    pub action: RuleAction,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RuleAction {
+    /// Popups as usual.
+    Show,
+    /// Only in the hub.
+    Hub,
+    /// Nowhere.
+    Mute,
+}
+
+impl Default for Notifications {
+    fn default() -> Self {
+        Notifications {
+            position: "top-right".into(),
+            monitor: "focused".into(),
+            seconds: 6,
+            seconds_low: 4,
+            max: 4,
+            over_fullscreen: false,
+            rules: Vec::new(),
+        }
+    }
+}
+
 impl Default for Config {
     fn default() -> Self {
         Config {
@@ -92,6 +145,7 @@ impl Default for Config {
             power: Power::default(),
             wallpaper: Wallpaper::default(),
             launcher: Launcher::default(),
+            notifications: Notifications::default(),
         }
     }
 }
@@ -218,6 +272,24 @@ web = [
   { key = "yt",  name = "YouTube",   url = "https://www.youtube.com/results?search_query={}" },
   { key = "w",   name = "Wikipedia", url = "https://en.wikipedia.org/w/index.php?search={}" },
 ]
+
+[notifications]
+# Corner of the popups: "top-right", "top-left", "bottom-right" or "bottom-left".
+position = "top-right"
+# Screen of the popups: "focused" or "main".
+monitor = "focused"
+# Seconds popups stay (seconds_low: the unimportant ones). Critical ones stay until dismissed.
+seconds = 6
+seconds_low = 4
+# Popups at once; more wait in the hub.
+max = 4
+# Show popups over fullscreen windows (games) too. Critical ones always are.
+over_fullscreen = false
+
+# Rules for single apps: "show", "hub" (no popup) or "mute" (nowhere).
+# [[notifications.rule]]
+# app = "Spotify"
+# action = "hub"
 "#;
 
 /// Load the config, creating it with defaults if missing.
@@ -393,6 +465,9 @@ mod tests {
         assert_eq!(c.wallpaper.dir, Wallpaper::default().dir);
         assert_eq!(c.launcher.web.len(), Launcher::default().web.len());
         assert_eq!(c.launcher.web[0].key, "g");
+        assert_eq!(c.notifications, Notifications::default());
+        let r: Config = toml::from_str("[[notifications.rule]]\napp = \"x\"\naction = \"hub\"\n").unwrap();
+        assert_eq!(r.notifications.rules[0].action, RuleAction::Hub);
     }
 
     #[test]

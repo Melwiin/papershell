@@ -54,7 +54,25 @@ There are two themes, **Paper** (light) and **Ink** (dark). One switch changes t
 
 What's playing, with an accent taken from the cover, next to live CPU, GPU, memory and network graphs. `Space` plays and pauses, `←` `→` skip.
 
-## 四 &nbsp; Settings
+## 四 &nbsp; Notifications
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/art/notifications-dark.svg">
+  <img alt="The notification hub on the left and popups on the right" src="docs/art/notifications-light.svg">
+</picture>
+
+The bell on the left of the bar opens the **hub**: everything that arrived, grouped by app. **Popups** queue instead of filling the screen, update in place, wait while the pointer is on them, and never take the keyboard focus. Fullscreen apps and **Do not disturb** keep them in the hub; critical ones always show.
+
+It's the standard notification service, so every app and `notify-send` just work. For your own, there's a command made for scripts and testing:
+
+```bash
+papershell notify "Build finished" "All tests passed" --action open=Open --wait
+papershell notify test all
+```
+
+**[Making and testing notifications →](docs/notifications.md)**
+
+## 五 &nbsp; Settings
 
 <p align="center">
 <picture>
@@ -69,7 +87,7 @@ What's playing, with an accent taken from the cover, next to live CPU, GPU, memo
 
 A separate, ordinary window that you can tile next to whatever you're changing. Changes apply at once. It edits the same `config.toml` you can edit by hand and **keeps your comments**. If the file has a mistake, it shows you where instead of overwriting it.
 
-## 五 &nbsp; Two palettes
+## 六 &nbsp; Two palettes
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/art/palette-dark.svg">
@@ -160,6 +178,8 @@ For kitty, add `include theme.conf` to `kitty.conf`.
 | `papershell workspace N` · `send N` | go to workspace N, or send the window there |
 | `papershell wallpaper set FILE [--theme paper\|ink] [--monitor NAME]` | set a wallpaper |
 | `papershell settings [PAGE]` | open settings |
+| `papershell notify TITLE [BODY] …` · `notify test` | make a notification, or try examples ([more](docs/notifications.md)) |
+| `papershell notifications` · `notifications dnd toggle` | open the hub, or switch Do not disturb |
 | `papershell displays` · `displays plan` | what's connected, and how papershell would arrange it (only prints) |
 | `papershell restart` · `quit` | restart in place, or stop |
 

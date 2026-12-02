@@ -211,6 +211,15 @@ fn every_control_writes_its_setting() {
     click(&row(&app, "Highest volume"), "+");
     assert_eq!((file().audio.step, file().audio.max_volume), (before, 110));
 
+    // ── Notifications ──
+    app.go(Page::Notifications);
+    click(&row(&app, "Screen"), "MAIN");
+    let before = file().notifications.seconds;
+    click(&row(&app, "Time on screen"), "+");
+    click(&row(&app, "Over fullscreen apps"), "ON");
+    let n = file().notifications;
+    assert_eq!((n.monitor.as_str(), n.seconds, n.over_fullscreen), ("main", before + 1, true));
+
     // ── Power ──
     app.go(Page::Power);
     click(&row(&app, "Lock before suspending"), "OFF");

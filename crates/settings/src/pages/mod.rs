@@ -6,6 +6,7 @@ mod appearance;
 mod audio;
 pub mod displays;
 mod launcher;
+mod notifications;
 mod power;
 mod workspaces;
 
@@ -23,14 +24,23 @@ pub enum Page {
     Displays,
     Workspaces,
     Launcher,
+    Notifications,
     Audio,
     Power,
     About,
 }
 
 impl Page {
-    pub const ALL: [Page; 7] =
-        [Page::Appearance, Page::Displays, Page::Workspaces, Page::Launcher, Page::Audio, Page::Power, Page::About];
+    pub const ALL: [Page; 8] = [
+        Page::Appearance,
+        Page::Displays,
+        Page::Workspaces,
+        Page::Launcher,
+        Page::Notifications,
+        Page::Audio,
+        Page::Power,
+        Page::About,
+    ];
 
     pub fn parse(s: &str) -> Option<Page> {
         Page::ALL.into_iter().find(|p| p.title().eq_ignore_ascii_case(s))
@@ -42,6 +52,7 @@ impl Page {
             Page::Displays => "Displays",
             Page::Workspaces => "Workspaces",
             Page::Launcher => "Launcher",
+            Page::Notifications => "Notifications",
             Page::Audio => "Audio",
             Page::Power => "Power",
             Page::About => "About",
@@ -53,6 +64,7 @@ impl Page {
             Page::Displays => "How your screens are arranged and used.",
             Page::Workspaces => "How many there are, what they're called and how they're numbered.",
             Page::Launcher => "Web shortcuts and file search.",
+            Page::Notifications => "Where popups appear and how long they stay.",
             Page::Audio => "How the volume control in the bar behaves.",
             Page::Power => "What the power panel does.",
             Page::About => "Versions, files and the running shell.",
@@ -64,6 +76,7 @@ impl Page {
             Page::Displays => "\u{f108}",
             Page::Workspaces => "\u{f24d}",
             Page::Launcher => "\u{f002}",
+            Page::Notifications => "\u{f0f3}",
             Page::Audio => "\u{f028}",
             Page::Power => "\u{f011}",
             Page::About => "\u{f05a}",
@@ -77,6 +90,7 @@ pub fn build(app: &Rc<App>, p: Page) -> Vec<gtk::Box> {
         Page::Displays => displays::build(app),
         Page::Workspaces => workspaces::build(app),
         Page::Launcher => launcher::build(app),
+        Page::Notifications => notifications::build(app),
         Page::Audio => audio::build(app),
         Page::Power => power::build(app),
         Page::About => about::build(app),

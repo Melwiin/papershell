@@ -13,6 +13,9 @@
 //!   papershell wallpaper set FILE [--theme paper|ink] [--monitor NAME]
 //!   papershell settings [PAGE] open the settings app
 //!   papershell restart         restart the running shell in place
+//!   papershell notify TITLE [BODY] …  make a notification (`notify --help`)
+//!   papershell notify test     ready-made notifications to try
+//!   papershell notifications   open/close the hub; list | clear | close ID | act ID ACTION | dnd [on|off|toggle]
 //!   papershell displays        what's connected, and what papershell would do
 //!   papershell workspaces      (re)create bspwm desktops from the config
 //!   papershell quit            stop the running shell
@@ -29,6 +32,7 @@ mod display_popup;
 mod displays;
 mod hotplug;
 mod launcher;
+mod notifications;
 mod panel;
 mod picker;
 mod polkit;
@@ -51,7 +55,7 @@ use state::State;
 use theme::Theme;
 
 const APP_ID: &str = "dev.papershell.Shell";
-const USAGE: &str = "usage: papershell [theme [toggle|paper|ink|light|dark] | panel audio|power | dashboard | launcher | wallpaper [set FILE [--theme paper|ink] [--monitor NAME]] | settings [PAGE] | displays … | restart | workspace N | send N | workspaces | quit]\n";
+const USAGE: &str = "usage: papershell [theme [toggle|paper|ink|light|dark] | panel audio|power | dashboard | launcher | wallpaper [set FILE [--theme paper|ink] [--monitor NAME]] | settings [PAGE] | notify … | notifications … | displays … | restart | workspace N | send N | workspaces | quit]\n";
 
 fn main() -> glib::ExitCode {
     // Used by hot reload to check a freshly built binary actually starts.
@@ -64,6 +68,11 @@ fn main() -> glib::ExitCode {
     let word = |i: usize| args.get(i).map(String::as_str);
     if word(0) == Some("displays") && !matches!(word(1), Some("identify" | "popup")) {
         return glib::ExitCode::from(displays::run(&args[1..]));
+    }
+
+    // A client of the running notification service.
+    if word(0) == Some("notify") {
+        return glib::ExitCode::from(notifications::cli::run(&args[1..]));
     }
 
     // What `papershell workspaces` would do, without doing it.
@@ -210,6 +219,22 @@ fn main() -> glib::ExitCode {
                 let path = cmd.create_file_for_arg(file).path().unwrap_or_default();
                 match s.set_wallpaper(&path, theme, monitor) {
                     Ok(()) => glib::ExitCode::SUCCESS,
+                    Err(e) => {
+                        cmd.printerr_literal(&format!("{e}\n"));
+                        glib::ExitCode::FAILURE
+                    }
+                }
+            }
+            ["notifications", rest @ ..] => {
+                let Some(s) = shell.borrow().clone() else {
+                    cmd.printerr_literal("papershell is not running\n");
+                    return glib::ExitCode::FAILURE;
+                };
+                match notifications::command(&s, rest) {
+                    Ok(text) => {
+                        cmd.print_literal(&text);
+                        glib::ExitCode::SUCCESS
+                    }
                     Err(e) => {
                         cmd.printerr_literal(&format!("{e}\n"));
                         glib::ExitCode::FAILURE

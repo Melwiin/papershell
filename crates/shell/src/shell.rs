@@ -10,6 +10,7 @@ use crate::audio::{AudioCell, AudioCtl, AudioPanel};
 use crate::bar::Bar;
 use crate::config::{self, Config};
 use crate::launcher::model::ShellCmd;
+use crate::notifications::{Center, Surroundings};
 use crate::launcher::{self, Launcher};
 use crate::panel::{self, Panel};
 use crate::picker::{self, Picker, Target};
@@ -41,6 +42,7 @@ pub struct Shell {
     /// "Keep these changes?" while a screen layout is being tried.
     _confirm: Rc<crate::display_cards::Confirm>,
     display_popup: Rc<crate::display_popup::DisplayPopup>,
+    notifications: RefCell<Option<Rc<Center>>>,
     /// Monitor the picker was opened on.
     picker_monitor: RefCell<String>,
     /// We are the XSETTINGS manager (live GTK theme/cursor for other apps).
@@ -169,10 +171,22 @@ impl Shell {
                 polkit: RefCell::default(),
                 _confirm: crate::display_cards::Confirm::start(app),
                 display_popup: crate::display_popup::DisplayPopup::new(app),
+                notifications: RefCell::default(),
                 picker_monitor: RefCell::default(),
                 watchers: RefCell::default(),
             }
         });
+
+        // Notifications.
+        let (w1, w2) = (Rc::downgrade(&shell), Rc::downgrade(&shell));
+        let center = Center::start(
+            app,
+            Surroundings {
+                config: Box::new(move || w1.upgrade().map(|s| s.config.borrow().notifications.clone()).unwrap_or_default()),
+                place: Box::new(move |which| w2.upgrade()?.popup_place(which)),
+            },
+        );
+        *shell.notifications.borrow_mut() = Some(center.clone());
 
         // Polkit agent: prompts appear on the focused monitor.
         let weak = Rc::downgrade(&shell);
@@ -206,10 +220,19 @@ impl Shell {
                 }
             });
 
+            let weak = Rc::downgrade(&shell);
+            let here = m.connector().map(|c| c.to_string()).unwrap_or_default();
+            let bell = crate::notifications::cell(&center, move || {
+                if let Some(s) = weak.upgrade() {
+                    s.toggle_hub(Some(&here));
+                }
+            });
+
             let bar = Bar::new(
                 app,
                 &m,
                 on_theme.clone(),
+                vec![bell.upcast()],
                 vec![audio_cell.widget.clone().upcast()],
                 vec![power_cell.clone().upcast()],
             );
@@ -337,6 +360,41 @@ impl Shell {
         self.launcher.hide();
         self.dashboard.hide();
         self.display_popup.hide();
+        if let Some(c) = self.notifications.borrow().as_ref() {
+            c.hide_hub();
+        }
+    }
+
+    pub fn notifications(&self) -> Option<Rc<Center>> {
+        self.notifications.borrow().clone()
+    }
+
+    /// Open the notification hub on a monitor (the focused one), or close it.
+    pub fn toggle_hub(self: &Rc<Self>, monitor: Option<&str>) {
+        let Some(c) = self.notifications() else { return };
+        if c.hub_open() {
+            return c.hide_hub();
+        }
+        self.close_panels();
+        let bar = match monitor {
+            Some(m) => self.bars.borrow().iter().find(|b| b.monitor == m).cloned(),
+            None => self.focused_bar(),
+        };
+        if let Some(bar) = bar {
+            c.toggle_hub(bar.mon);
+        }
+    }
+
+    /// Where notification popups go.
+    fn popup_place(&self, which: &str) -> Option<(String, crate::x11::Rect)> {
+        let bar = if which == "main" {
+            let main = papershell_core::displays::server::read().ok()?.screens.into_iter().find(|s| s.primary)?.connector;
+            self.bars.borrow().iter().find(|b| b.monitor == main).cloned()
+        } else {
+            None
+        };
+        let bar = bar.or_else(|| self.focused_bar())?;
+        Some((bar.monitor.clone(), bar.mon))
     }
 
     pub fn toggle_display_popup(self: &Rc<Self>) {
@@ -417,6 +475,12 @@ impl Shell {
             ShellCmd::WallpaperPicker => self.toggle_wallpaper_picker(),
             ShellCmd::Dashboard => self.toggle_dashboard(),
             ShellCmd::Displays => self.toggle_display_popup(),
+            ShellCmd::Notifications => self.toggle_hub(None),
+            ShellCmd::ToggleDoNotDisturb => {
+                if let Some(c) = self.notifications() {
+                    c.set_do_not_disturb(!c.do_not_disturb());
+                }
+            }
             ShellCmd::Settings => util::open_settings(None),
             ShellCmd::AudioPanel => {
                 self.toggle_panel_named("audio");

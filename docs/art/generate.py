@@ -151,6 +151,9 @@ class Art:
 def bar(a, x, y, w, h=38, labels="一二三", active=0, occupied=(0, 1), dark=False, compact=False):
     a.fill(x, y, w, h, "bg")
     a.line(x, y + h - 1, x + w, y + h - 1)
+    a.glyph(x + 23, y + h / 2, "\uf0f3", 13)
+    a.line(x + 46, y, x + 46, y + h)
+    x0, x = x, x + 46
     cx = x + 28
     for i, l in enumerate(labels):
         on = i == active
@@ -158,6 +161,7 @@ def bar(a, x, y, w, h=38, labels="一二三", active=0, occupied=(0, 1), dark=Fa
         if on:
             a.fill(cx - 19, y + h - 2, 38, 2, "text")
         cx += 40
+    x = x0
     r = x + w
     cells = [(50, "power")]
     a.line(r - 50, y, r - 50, y + h)
@@ -328,6 +332,62 @@ def prompt(a, x, y, w=480):
     a.button(x + w - 24 - 130 - 8 - 84, y + 224, 84, 28, "CANCEL")
     a.button(x + w - 24 - 130, y + 224, 130, 28, "AUTHENTICATE", True)
     return h
+
+
+def note(a, x, y, w, g, app, when, title, body, accent=None, meter=None, buttons=(), border=True, left=None):
+    """A notification card. Returns its height."""
+    h = 92 + (28 if meter is not None else 0) + (44 if buttons else 0)
+    if border:
+        a.box(x, y, w, h, "red" if accent else "line", "bg")
+    a.tile(x + 18, y + 18, 42, g, accent and "rust_tint", accent or "text", 17)
+    a.mono(x + 75, y + 25, app, 9, accent or "muted")
+    a.mono(x + w - 44, y + 25, when, 9, align="r")
+    a.glyph(x + w - 26, y + 25, "\uf00d", 10, "muted")
+    a.text(x + 75, y + 47, title, 14, weight=500)
+    a.text(x + 75, y + 68, body, 12.5, "muted")
+    if meter is not None:
+        n, mw = 20, w - 36 - 54
+        for i in range(n):
+            on = i < meter / 100 * n
+            a.box(x + 18 + i * mw / n, y + 90, mw / n - 3, 8, "text" if on else "line", "text" if on else None)
+        a.mono(x + w - 18, y + 94, f"{meter} %", 9, align="r")
+    bw = (w - 36 - 8 * (len(buttons) - 1)) / max(1, len(buttons))
+    for i, b in enumerate(buttons):
+        a.box(x + 18 + i * (bw + 8), y + 88, bw, 32)
+        a.text(x + 18 + i * (bw + 8) + bw / 2, y + 104, b, 12, align="c")
+    if left is not None:
+        a.fill(x + 1, y + h - 3, (w - 2) * left, 2, "text")
+    return h
+
+
+def notifications(a, dark):
+    w, h = 1280, 600
+    wallpaper(a, 0, 0, w, h, dark)
+    bar(a, 0, 0, w, dark=dark)
+    a.box(0, 38, 420, h - 38, fill="bg")
+    a.text(20, 78, "Notifications", 22)
+    a.mono(20, 102, "6 NOTIFICATIONS", 9.5)
+    a.button(302, 70, 98, 28, "CLEAR ALL")
+    a.text(20, 136, "Do not disturb", 13)
+    a.segmented(400, 125, ["ON", "OFF"], 1)
+    a.line(0, 166, 420, 166)
+    y = 186
+    for g, app, when, title, body, more in (
+        ("\uf0e0", "MAIL", "NOW", "Mia", "Are you coming tonight?", 2),
+        ("\uf121", "BUILD", "4M", "All tests passed", "main, 129 tests in 3 seconds", 1),
+    ):
+        hh = 92
+        a.box(20, y, 380, hh + 36, fill="bg")
+        note(a, 20, y, 380, g, app, when, title, body, border=False)
+        a.line(20, y + hh, 400, y + hh)
+        a.mono(38, y + hh + 18, f"{more} MORE", 9.5)
+        a.mono(382, y + hh + 18, f"CLEAR {more + 1}", 9.5, align="r")
+        y += hh + 36 + 18
+    note(a, 20, y, 380, "\uf019", "DOWNLOADS", "1H", "Download finished", "linux-7.3.tar.xz")
+    x, y = w - 380 - 14, 52
+    y += note(a, x, y, 380, "\uf071", "POWER", "NOW", "Battery is almost empty", "Plug it in, or it turns off in two minutes.", "red") + 10
+    y += note(a, x, y, 380, "\uf019", "DOWNLOADS", "NOW", "Downloading", "holiday.zip", meter=65, left=0.8) + 10
+    note(a, x, y, 380, "\uf1e0", "SHARE", "NOW", "Mia wants to share a file", "holiday.zip, 14 MB", buttons=("Accept", "Decline"), left=0.6)
 
 
 def terminal(a, x, y, w, h):
@@ -527,12 +587,12 @@ def anatomy(a, dark):
     a.fill(0, 0, w, h, "surface")
     a.box(40, 34, w - 80, 38, fill="bg")
     bar(a, 41, 34, w - 82, dark=dark)
-    notes = [(41 + 68, "一 二 三", "One set per monitor, any labels"), (770, "VOLUME", "Scroll to change, click for devices"),
+    notes = [(41 + 23, "BELL", "Notifications"), (41 + 46 + 68, "一 二 三", "One set per monitor, any labels"), (770, "VOLUME", "Scroll to change, click for devices"),
              (966, "LIGHT | DARK", "Switches the whole desktop"), (1214, "SESSION", "Lock to shut down")]
     for x, t, d in notes:
         a.line(x, 78, x, 104, "muted")
         al = "r" if x > 1100 else "l" if x < 300 else "c"
-        tx = x + (26 if al == "r" else -68 if al == "l" else 0)
+        tx = x + (26 if al == "r" else 0 if t == "BELL" else 0)
         if "一" in t:
             a.text(tx, 122, t, 12, "text", CJK, align=al)
         else:
@@ -604,6 +664,7 @@ if __name__ == "__main__":
     save("bar", 1280, 190, anatomy)
     save("launcher", 720, 640, frame(lambda a, d: launcher(a, 40, 98), 720, 640))
     save("dashboard", 1280, 626, frame(lambda a, d: dashboard(a, 80, 40, d), 1280, 626))
+    save("notifications", 1280, 600, notifications)
     save("prompt", 720, 640, frame(lambda a, d: (wallpaper(a, 0, 0, 720, 640, d), prompt(a, 120, 176)), 720, 640))
     save("palette", 1280, 200, palette_art)
     save("architecture", 1280, 470, architecture)

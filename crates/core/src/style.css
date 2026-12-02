@@ -595,3 +595,57 @@ scale:hover slider {
 .disp-row:hover { background-color: {{surface}}; }
 .disp-row.selected { background-color: {{surface}}; box-shadow: inset 2px 0 0 {{text}}; }
 .disp-row .status-dot.none { background-color: transparent; }
+
+/* ── Notifications ───────────────────────────────────────────────── */
+.bar .bell {
+  padding: 0 18px;
+  color: {{muted}};
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.bar .bell:hover { background-color: {{surface}}; color: {{text}}; }
+.bar .bell.has-new { color: {{text}}; }
+.bar .bell .icon { font-size: 14px; }
+.bell-count {
+  font-size: 10px;
+  letter-spacing: 0;
+  padding: 1px 6px;
+  background-color: {{solid_bg}};
+  color: {{solid_fg}};
+}
+.bar .bell.quiet .bell-count { background-color: {{muted}}; }
+
+.note { padding: 16px 18px; transition: background-color 100ms ease; }
+.note.clickable:hover { background-color: {{surface}}; }
+.note-tile { min-width: 40px; min-height: 40px; }
+.note-tile.picture { padding: 0; }
+.note-tile .icon { font-size: 16px; }
+.note.critical .note-tile { background-color: {{rust_tint}}; border-color: transparent; }
+.note.critical .note-tile .icon, .note.critical .note-app { color: {{red}}; }
+.note-app, .note-time { color: {{muted}}; font-size: 9px; letter-spacing: 1.8px; }
+.note-title { color: {{text}}; font-size: 14px; font-weight: 500; }
+.note.low .note-title { color: {{muted}}; }
+.note-body { color: {{muted}}; font-size: 13px; }
+.note-body link { color: {{blue}}; text-decoration: underline; }
+.note-x { min-width: 20px; min-height: 16px; color: {{muted}}; opacity: 0.6; }
+.note-x:hover { color: {{text}}; opacity: 1; }
+.note-x .icon { font-size: 10px; }
+.note-hero { border: 1px solid {{line}}; }
+.note-action { padding: 7px 10px; font-size: 12px; }
+.note .meter-cell { min-width: 4px; min-height: 6px; }
+
+.toast { background-color: {{bg}}; border: 1px solid {{line}}; }
+.toast.critical { border-color: {{red}}; }
+.toast-line { color: {{text}}; }
+
+.hub { background-color: {{bg}}; border-right: 1px solid {{line}}; }
+.hub-head { padding: 24px 20px 18px 20px; border-bottom: 1px solid {{line}}; }
+.hub-title { color: {{text}}; font-size: 22px; }
+.hub-label { color: {{text}}; font-size: 13px; }
+.hub-list { padding: 20px; }
+.hub-group { border: 1px solid {{line}}; }
+.hub-group .note + .note { border-top: 1px solid {{line}}; }
+.hub-foot { border-top: 1px solid {{line}}; }
+.hub-link { padding: 10px 18px; color: {{muted}}; transition: color 100ms ease; }
+.hub-link:hover { color: {{text}}; }
+.hub-empty-kanji { color: {{line}}; font-family: "Noto Sans CJK JP", sans-serif; font-size: 84px; }
+.hub button:disabled { opacity: 0.4; }

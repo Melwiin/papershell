@@ -242,6 +242,10 @@ pub fn commands(theme: Theme, muted: bool, sinks: &[Sink]) -> Vec<Item> {
             .subtitle("Open papershell settings"),
         cmd("Displays", "displays-popup", "\u{f108}", "screens monitors display profile extend project", ShellCmd::Displays)
             .subtitle("Choose how to use the screens · Super+Shift+P"),
+        cmd("Notifications", "notifications", "\u{f0f3}", "hub center centre messages bell alerts", ShellCmd::Notifications)
+            .subtitle("Open the notification hub"),
+        cmd("Do not disturb", "do-not-disturb", "\u{f1f6}", "dnd quiet silence mute notifications focus", ShellCmd::ToggleDoNotDisturb)
+            .subtitle("Turn notification popups on or off"),
         cmd("Choose wallpaper", "wallpaper", G_IMAGE, "background picture picker", ShellCmd::WallpaperPicker)
             .subtitle("Open the wallpaper picker"),
         cmd("Audio", "audio-panel", G_VOLUME, "sound volume output input mic settings", ShellCmd::AudioPanel)

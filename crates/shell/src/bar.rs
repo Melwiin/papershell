@@ -1,5 +1,5 @@
 //! One bar per monitor. Layout mirrors Skyward's header:
-//!   [ 一 二 三 ] ──────────── [ VOL ▮▮▮▯▯ 40 ] [ LIGHT | DARK ] [ TUE 01 DEC  17:42 ] [ ⏻ ]
+//!   [ 🔔 ] [ 一 二 三 ] ──────────── [ VOL ▮▮▮▯▯ 40 ] [ LIGHT | DARK ] [ TUE 01 DEC  17:42 ] [ ⏻ ]
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -44,11 +44,12 @@ fn mono_label(text: &str) -> gtk::Label {
 }
 
 impl Bar {
-    /// `before` cells go between the spacer and the theme switch; `after` cells go last.
+    /// `first` cells go at the very left, `before` cells between the spacer and the theme switch; `after` cells go last.
     pub fn new(
         app: &gtk::Application,
         monitor: &gtk::gdk::Monitor,
         on_theme: Rc<dyn Fn(Theme)>,
+        first: Vec<gtk::Widget>,
         before: Vec<gtk::Widget>,
         after: Vec<gtk::Widget>,
     ) -> Rc<Self> {
@@ -68,6 +69,10 @@ impl Bar {
 
         let root = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         root.add_css_class("bar");
+
+        for w in &first {
+            root.append(w);
+        }
 
         // Workspaces
         let workspaces = gtk::Box::new(gtk::Orientation::Horizontal, 0);

@@ -52,6 +52,8 @@ pub enum ShellCmd {
     Dashboard,
     Settings,
     Displays,
+    Notifications,
+    ToggleDoNotDisturb,
     AudioPanel,
     PowerPanel,
     ToggleMute,
