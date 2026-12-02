@@ -19,6 +19,7 @@ pub struct Config {
     pub wallpaper: Wallpaper,
     pub launcher: Launcher,
     pub notifications: Notifications,
+    pub controller: Controller,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -32,6 +33,67 @@ pub struct Workspaces {
     pub restart_per_monitor: bool,
     /// Monitor order, left to right. Empty = bspwm's order.
     pub monitors: Vec<String>,
+}
+
+/// PlayStation 5 controllers. "system" leaves a part to the system and games.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Controller {
+    /// "system", "color", "battery" or "off".
+    pub light: String,
+    /// "#rrggbb"
+    pub color: String,
+    /// Percent.
+    pub brightness: u32,
+    /// The lights under the touchpad: "system", "off" or "1" to "5".
+    pub player: String,
+    /// "low", "medium" or "high".
+    pub player_brightness: String,
+    /// Strength of vibration, 1 to 8 (full).
+    pub rumble: u32,
+    pub left_trigger: Trigger,
+    pub right_trigger: Trigger,
+    /// Set all this again every few seconds, in case a game changed it.
+    pub keep: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Trigger {
+    /// "off", "resistance", "click" or "vibration".
+    pub effect: String,
+    /// 1 to 8.
+    pub strength: u32,
+    /// Where along the way it begins, 0 to 8.
+    pub start: u32,
+}
+
+impl Trigger {
+    pub fn on(&self) -> bool {
+        self.effect != "off"
+    }
+}
+
+impl Default for Trigger {
+    fn default() -> Self {
+        Trigger { effect: "off".into(), strength: 4, start: 2 }
+    }
+}
+
+impl Default for Controller {
+    fn default() -> Self {
+        Controller {
+            light: "system".into(),
+            color: "#2f6bff".into(),
+            brightness: 100,
+            player: "system".into(),
+            player_brightness: "high".into(),
+            rumble: 8,
+            left_trigger: Trigger::default(),
+            right_trigger: Trigger::default(),
+            keep: false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -146,6 +208,7 @@ impl Default for Config {
             wallpaper: Wallpaper::default(),
             launcher: Launcher::default(),
             notifications: Notifications::default(),
+            controller: Controller::default(),
         }
     }
 }
@@ -224,7 +287,7 @@ pub fn path() -> PathBuf {
         .join("papershell/config.toml")
 }
 
-const DEFAULT_FILE: &str = r#"# papershell configuration — changes apply as soon as you save.
+const DEFAULT_FILE: &str = r##"# papershell configuration — changes apply as soon as you save.
 
 [workspaces]
 # Workspaces on each monitor.
@@ -290,7 +353,26 @@ over_fullscreen = false
 # [[notifications.rule]]
 # app = "Spotify"
 # action = "hub"
-"#;
+
+# PlayStation 5 controllers; see Settings → Input → Controller.
+# "system" leaves a part to the system and games.
+[controller]
+light = "system"          # system, color, battery or off
+color = "#2f6bff"
+brightness = 100
+player = "system"         # system, off, 1 to 5
+player_brightness = "high"
+rumble = 8                # 1 to 8
+keep = false              # set it again when a game changes it
+[controller.left_trigger]
+effect = "off"            # off, resistance, click or vibration
+strength = 4              # 1 to 8
+start = 2                 # 0 to 8
+[controller.right_trigger]
+effect = "off"
+strength = 4
+start = 2
+"##;
 
 /// Load the config, creating it with defaults if missing.
 /// On a parse error the error is returned so the caller can keep the old config.
@@ -356,8 +438,13 @@ impl Change {
 pub fn edit_text(text: &str, changes: &[Change]) -> Result<String, String> {
     let mut doc: DocumentMut = text.parse().map_err(|e| format!("{e}"))?;
     for c in changes {
-        let section = doc.entry(c.section).or_insert_with(|| Item::Table(Table::new()));
-        let table = section.as_table_like_mut().ok_or_else(|| format!("[{}] is not a section", c.section))?;
+        // "controller.left_trigger" is a section inside another.
+        let bad = || format!("[{}] is not a section", c.section);
+        let mut table: &mut dyn toml_edit::TableLike = doc.as_table_mut();
+        for name in c.section.split('.') {
+            let section = table.entry(name).or_insert_with(|| Item::Table(Table::new()));
+            table = section.as_table_like_mut().ok_or_else(bad)?;
+        }
         let mut value = c.value.clone();
         // Keep the spacing and any trailing comment on the old line.
         if let Some(old) = table.get(c.key).and_then(Item::as_value) {
@@ -484,6 +571,16 @@ mod tests {
         let src = "# mine\n[audio]\n# per tick\nstep = 5   # percent\nmax_volume = 100\n\n[custom]\nx = 1\n";
         let out = edit_text(src, &[Change::int("audio", "step", 2)]).unwrap();
         assert_eq!(out, src.replace("step = 5", "step = 2"));
+    }
+
+    #[test]
+    fn edits_sections_inside_sections() {
+        let c = [Change::text("controller.left_trigger", "effect", "click"), Change::int("controller", "rumble", 3)];
+        for src in ["", "[audio]\nstep = 5\n", DEFAULT_FILE, "[controller]\nrumble = 8\n"] {
+            let out: Config = toml::from_str(&edit_text(src, &c).unwrap()).unwrap();
+            assert_eq!((out.controller.left_trigger.effect.as_str(), out.controller.rumble), ("click", 3), "{src}");
+        }
+        assert!(edit_text("[controller]\nleft_trigger = 1\n", &c).is_err());
     }
 
     #[test]

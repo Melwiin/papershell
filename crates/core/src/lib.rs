@@ -2,6 +2,7 @@
 //! wallpapers. The shell owns `state.json`; the settings app writes `config.toml`.
 
 pub mod config;
+pub mod controller;
 pub mod displays;
 pub mod hotreload;
 pub mod state;

@@ -35,6 +35,7 @@ pub struct App {
     pub wallpaper_monitor: RefCell<Option<String>>,
     /// The Displays page's draft.
     pub displays: Rc<pages::displays::Model>,
+    pub controller: pages::controller::Model,
     /// Below the page: unsaved changes, or "keep these changes?".
     bar: gtk::Box,
     /// What the bar shows, so it's only rebuilt when that changes.
@@ -151,6 +152,7 @@ impl App {
             wallpaper_theme: Cell::new(None),
             wallpaper_monitor: RefCell::default(),
             displays: pages::displays::Model::new(),
+            controller: pages::controller::Model::new(),
             bar,
             bar_shows: RefCell::default(),
             watchers: RefCell::default(),
@@ -178,11 +180,19 @@ impl App {
                     a.go(p);
                 }
             });
+            if let Some(title) = p.group() {
+                let t = widgets::mono(title);
+                t.add_css_class("section-title");
+                t.add_css_class("set-nav-group");
+                t.set_xalign(0.0);
+                b.bind_property("visible", &t, "visible").sync_create().build();
+                list.append(&t);
+            }
             list.append(&b);
             app.nav.borrow_mut().push((p, b));
         }
 
-        // Ctrl+1…7 switch pages.
+        // Ctrl+1…9 switch pages.
         let keys = gtk::EventControllerKey::new();
         keys.set_propagation_phase(gtk::PropagationPhase::Capture);
         let weak = Rc::downgrade(&app);
@@ -190,6 +200,10 @@ impl App {
             let digit = key.to_unicode().and_then(|c| c.to_digit(10)).unwrap_or(0) as usize;
             match (weak.upgrade(), mods.contains(gdk::ModifierType::CONTROL_MASK), digit) {
                 (Some(a), true, d) if (1..=Page::ALL.len()).contains(&d) => {
+                    // Not there right now.
+                    if !a.nav.borrow().get(d - 1).is_some_and(|(_, b)| b.is_visible()) {
+                        return glib::Propagation::Stop;
+                    }
                     a.go(Page::ALL[d - 1]);
                     glib::Propagation::Stop
                 }
@@ -201,6 +215,17 @@ impl App {
         app.apply_css();
         app.watch_files();
         pages::displays::watch(&app);
+        pages::controller::watch(&app, |a| {
+            let there = a.controller.found().is_some();
+            for (p, b) in a.nav.borrow().iter() {
+                if *p == Page::Controller {
+                    b.set_visible(there);
+                }
+            }
+            if a.page.get() == Page::Controller {
+                a.rebuild();
+            }
+        });
         app.set_running(false);
         app
     }

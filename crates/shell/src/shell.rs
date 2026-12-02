@@ -43,6 +43,7 @@ pub struct Shell {
     _confirm: Rc<crate::display_cards::Confirm>,
     display_popup: Rc<crate::display_popup::DisplayPopup>,
     notifications: RefCell<Option<Rc<Center>>>,
+    controllers: RefCell<Option<Rc<crate::controller::Controllers>>>,
     /// Monitor the picker was opened on.
     picker_monitor: RefCell<String>,
     /// We are the XSETTINGS manager (live GTK theme/cursor for other apps).
@@ -172,6 +173,7 @@ impl Shell {
                 _confirm: crate::display_cards::Confirm::start(app),
                 display_popup: crate::display_popup::DisplayPopup::new(app),
                 notifications: RefCell::default(),
+                controllers: RefCell::default(),
                 picker_monitor: RefCell::default(),
                 watchers: RefCell::default(),
             }
@@ -187,6 +189,12 @@ impl Shell {
             },
         );
         *shell.notifications.borrow_mut() = Some(center.clone());
+
+        // PlayStation 5 controllers.
+        let weak = Rc::downgrade(&shell);
+        *shell.controllers.borrow_mut() = Some(crate::controller::Controllers::start(move || {
+            weak.upgrade().map(|s| s.config.borrow().controller.clone()).unwrap_or_default()
+        }));
 
         // Polkit agent: prompts appear on the focused monitor.
         let weak = Rc::downgrade(&shell);

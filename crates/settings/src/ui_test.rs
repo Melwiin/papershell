@@ -183,6 +183,8 @@ fn file() -> Config {
 #[test]
 #[ignore = "needs a display and XDG_CONFIG_HOME/XDG_STATE_HOME in a temp dir"]
 fn every_control_writes_its_setting() {
+    // SAFETY: before anything else runs.
+    unsafe { std::env::set_var("PAPERSHELL_CONTROLLER", "fake") };
     for v in ["XDG_CONFIG_HOME", "XDG_STATE_HOME", "PAPERSHELL_SCREENS"] {
         assert!(std::env::var(v).is_ok_and(|d| d.starts_with("/tmp/")), "{v} must point into /tmp");
     }
@@ -219,6 +221,28 @@ fn every_control_writes_its_setting() {
     click(&row(&app, "Over fullscreen apps"), "ON");
     let n = file().notifications;
     assert_eq!((n.monitor.as_str(), n.seconds, n.over_fullscreen), ("main", before + 1, true));
+
+    // ── Controller ── (a made-up one; the real one is left alone)
+    app.go(Page::Controller);
+    click(&row(&app, "Light bar"), "COLOR");
+    settle();
+    let e = find::<gtk::Entry>(&row(&app, "Color"), |_| true)[0].clone();
+    type_in(&e, "FF5A00");
+    assert_eq!((file().controller.light.as_str(), file().controller.color.as_str()), ("color", "#ff5a00"));
+    type_in(&e, "orange");
+    assert!(e.has_css_class("bad"));
+    click(&row(&app, "Brightness"), "−");
+    click(&row(&app, "Lights under the touchpad"), "3");
+    click(&row(&app, "Strength"), "−");
+    click(&row(&app, "Right trigger"), "CLICK");
+    settle();
+    click(&row(&app, "Strength and start"), "+");
+    click(&row(&app, "Hold on to these settings"), "ON");
+    let c = file().controller;
+    assert_eq!((c.brightness, c.player.as_str(), c.rumble, c.keep), (90, "3", 7, true));
+    assert_eq!((c.right_trigger.effect.as_str(), c.right_trigger.strength, c.left_trigger.on()), ("click", 5, false));
+    click(&row(&app, "Light bar"), "SYSTEM");
+    assert_eq!(file().controller.light, "system");
 
     // ── Power ──
     app.go(Page::Power);

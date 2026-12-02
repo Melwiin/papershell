@@ -26,6 +26,7 @@
 mod audio;
 mod bar;
 mod bspwm;
+mod controller;
 mod dashboard;
 mod display_cards;
 mod display_popup;

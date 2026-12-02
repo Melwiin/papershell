@@ -121,6 +121,14 @@ popover.set-pop > contents {
 .set-bar { padding: 14px 36px; border-top: 1px solid {{text}}; background-color: {{bg}}; }
 .settings button:disabled { opacity: 0.4; }
 
+/* ── Controller ──────────────────────────────────────────────────── */
+.set-nav-group { padding: 24px 24px 8px 24px; font-size: 9px; }
+.pad-art { margin: 22px 18px 14px 18px; }
+.pad-fact { padding: 14px 18px; }
+.pad-fact + .pad-fact { border-left: 1px solid {{line}}; }
+.swatch { border: 1px solid {{line}}; min-width: 26px; }
+.swatch:hover { border-color: {{text}}; }
+
 /* ── Workspaces ──────────────────────────────────────────────────── */
 .set-mon { color: {{muted}}; min-width: 64px; }
 .set-ws { color: {{text}}; font-family: "Noto Sans CJK JP", "Inter", sans-serif; font-size: 16px; }

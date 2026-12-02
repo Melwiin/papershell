@@ -4,6 +4,7 @@
 mod about;
 mod appearance;
 mod audio;
+pub mod controller;
 pub mod displays;
 mod launcher;
 mod notifications;
@@ -28,10 +29,11 @@ pub enum Page {
     Audio,
     Power,
     About,
+    Controller,
 }
 
 impl Page {
-    pub const ALL: [Page; 8] = [
+    pub const ALL: [Page; 9] = [
         Page::Appearance,
         Page::Displays,
         Page::Workspaces,
@@ -40,7 +42,14 @@ impl Page {
         Page::Audio,
         Page::Power,
         Page::About,
+        Page::Controller,
     ];
+
+    /// Pages that belong together get a heading in the sidebar. These are only
+    /// there while the device is.
+    pub fn group(self) -> Option<&'static str> {
+        (self == Page::Controller).then_some("INPUT")
+    }
 
     pub fn parse(s: &str) -> Option<Page> {
         Page::ALL.into_iter().find(|p| p.title().eq_ignore_ascii_case(s))
@@ -56,6 +65,7 @@ impl Page {
             Page::Audio => "Audio",
             Page::Power => "Power",
             Page::About => "About",
+            Page::Controller => "Controller",
         }
     }
     pub fn about(self) -> &'static str {
@@ -68,6 +78,7 @@ impl Page {
             Page::Audio => "How the volume control in the bar behaves.",
             Page::Power => "What the power panel does.",
             Page::About => "Versions, files and the running shell.",
+            Page::Controller => "Polling rate, light, vibration and triggers of your PlayStation 5 controller.",
         }
     }
     pub fn glyph(self) -> &'static str {
@@ -80,6 +91,7 @@ impl Page {
             Page::Audio => "\u{f028}",
             Page::Power => "\u{f011}",
             Page::About => "\u{f05a}",
+            Page::Controller => "\u{f11b}",
         }
     }
 }
@@ -94,6 +106,7 @@ pub fn build(app: &Rc<App>, p: Page) -> Vec<gtk::Box> {
         Page::Audio => audio::build(app),
         Page::Power => power::build(app),
         Page::About => about::build(app),
+        Page::Controller => controller::build(app),
     }
 }
 
