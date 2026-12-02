@@ -27,7 +27,7 @@ There are two themes, **Paper** (light) and **Ink** (dark). One switch changes t
 - **Dragging:** Super + left drag lifts a tiled window out of the layout; let go, it's tiled where you dropped it. For picom, see [picom and dragging](docs/dragging.md).
 - **Audio:** scroll to change the volume; click for outputs, inputs and every app's own volume.
 - **Network:** the connection at a glance; click for Wi-Fi networks, right-click to switch Wi-Fi off and on. Hotspot, VPN switches and QR codes for sharing. Needs NetworkManager (and dnsmasq for the hotspot).
-- **Bluetooth:** devices with their battery; click to connect, pair and forget, right-click to switch it off and on. Needs BlueZ.
+- **Bluetooth:** devices with their battery; click to connect, pair and forget, right-click to switch it off and on. Needs BlueZ. **[Network and Bluetooth →](docs/connections.md)**
 - **Session:** lock, suspend, log out, reboot, shut down. Anything you can't undo asks twice.
 - Fullscreen apps cover the bar.
 
@@ -187,6 +187,7 @@ For kitty, add `include theme.conf` to `kitty.conf`.
 | `papershell settings [PAGE]` | open settings |
 | `papershell notify TITLE [BODY] …` · `notify test` | make a notification, or try examples ([more](docs/notifications.md)) |
 | `papershell notifications` · `notifications dnd toggle` | open the hub, or switch Do not disturb |
+| `papershell network` · `bluetooth` | open or close the panel; `status`, `list`, `connect NAME`, … ([more](docs/connections.md)) |
 | `papershell displays` · `displays plan` | what's connected, and how papershell would arrange it (only prints) |
 | `papershell restart` · `quit` | restart in place, or stop |
 

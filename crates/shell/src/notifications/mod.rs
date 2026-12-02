@@ -71,6 +71,8 @@ pub struct Center {
     toasts: Rc<Toasts>,
     hub: Rc<Hub>,
     listeners: RefCell<Vec<Box<dyn Fn(&Center)>>>,
+    /// For actions of our own notifications ("papershell:…").
+    own: RefCell<Option<Box<dyn Fn(&str)>>>,
     saving: Cell<bool>,
 }
 
@@ -99,6 +101,7 @@ impl Center {
             toasts: Toasts::new(app, weak.clone()),
             hub: Hub::new(app, weak.clone()),
             listeners: RefCell::default(),
+            own: RefCell::default(),
             saving: Cell::new(false),
         });
         server::start(&c);
@@ -109,6 +112,11 @@ impl Center {
     pub fn connect(&self, f: impl Fn(&Center) + 'static) {
         f(self);
         self.listeners.borrow_mut().push(Box::new(f));
+    }
+
+    /// Called for the actions of our own notifications.
+    pub fn connect_own(&self, f: impl Fn(&str) + 'static) {
+        *self.own.borrow_mut() = Some(Box::new(f));
     }
 
     fn changed(self: &Rc<Self>) {
@@ -277,6 +285,11 @@ impl Center {
     pub fn act(self: &Rc<Self>, n: &Notification, action: &str) {
         if let Some(s) = self.server.borrow().as_ref() {
             s.invoked(n.id, action);
+        }
+        if action.starts_with("papershell:") {
+            if let Some(f) = self.own.borrow().as_ref() {
+                f(action);
+            }
         }
         if !n.resident {
             self.close(n.id, Closed::Dismissed);

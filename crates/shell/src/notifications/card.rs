@@ -96,6 +96,9 @@ fn tile(n: &Notification, picture: Option<&Pixbuf>) -> gtk::Box {
         let pic = gtk::Image::from_paintable(Some(&p));
         pic.set_pixel_size(40);
         pic.upcast()
+    } else if let Some(g) = n.icon.strip_prefix("glyph:") {
+        // Ours: a character of the Nerd Font.
+        papershell_core::icon::Icon::new(g, 24).upcast()
     } else if let Some(i) = app_icon(n) {
         let img = gtk::Image::from_gicon(&i);
         img.set_pixel_size(24);

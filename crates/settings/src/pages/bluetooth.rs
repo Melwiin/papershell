@@ -10,7 +10,7 @@ use papershell_core::config::Change;
 use super::sound;
 use crate::app::App;
 use crate::live::Live;
-use crate::widgets::{button, choices, field, row, section, segmented, text, toggle};
+use crate::widgets::{button, choices, field, row, section, segmented, stepper, text, toggle};
 
 #[derive(Default)]
 pub struct Model {
@@ -117,6 +117,12 @@ pub fn build(app: &Rc<App>) -> Vec<gtk::Box> {
             a.save(&[Change::text("bluetooth", "start", v)]);
         }
     });
+    let a = weak.clone();
+    let low = stepper(cfg.low_battery as i64, (5, 50, 5), " %", move |v| {
+        if let Some(a) = a.upgrade() {
+            a.save(&[Change::int("bluetooth", "low_battery", v)]);
+        }
+    });
     vec![
         section(
             "BLUETOOTH",
@@ -156,6 +162,14 @@ pub fn build(app: &Rc<App>) -> Vec<gtk::Box> {
                 },
                 new_devices,
             )],
+        ),
+        section(
+            "NOTIFICATIONS",
+            &[
+                row("Low battery", "Once when it's low, and once at half of that.", &toggle(cfg.notify_battery, saved("notify_battery"))),
+                row("Low means", "", &low),
+                row("Connecting didn't work", "Or pairing, when the Bluetooth panel is closed.", &toggle(cfg.notify_failed, saved("notify_failed"))),
+            ],
         ),
         section(
             "IN THE BAR",

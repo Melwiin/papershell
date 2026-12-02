@@ -258,6 +258,9 @@ impl FakeNm {
                     f.set(WIFI, WIRELESS, vec![("LastScan", i64::from(n).to_variant())]);
                 });
             }
+            "ActivateConnection" if !self.saved.borrow().contains_key(&text(0)) => {
+                inv.return_dbus_error("org.freedesktop.NetworkManager.UnknownConnection", "Connection not found");
+            }
             "ActivateConnection" => {
                 inv.return_value(Some(&(p(ACTIVE_PATH),).to_variant()));
                 self.started.borrow_mut().push(text(0));

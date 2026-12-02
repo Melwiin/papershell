@@ -42,11 +42,15 @@ impl Default for Windows {
 #[serde(default)]
 pub struct Network {
     pub show_in_bar: bool,
+    /// Notify when the connection is lost and when it's back.
+    pub notify_lost: bool,
+    /// … when connecting didn't work and the panel is closed.
+    pub notify_failed: bool,
 }
 
 impl Default for Network {
     fn default() -> Self {
-        Network { show_in_bar: true }
+        Network { show_in_bar: true, notify_lost: true, notify_failed: true }
     }
 }
 
@@ -58,11 +62,23 @@ pub struct Bluetooth {
     pub show_count: bool,
     /// When the computer starts: "on", "off" or "last" (as it was).
     pub start: String,
+    /// Notify when a device's battery is at this percentage or below.
+    pub notify_battery: bool,
+    pub low_battery: u32,
+    /// … when connecting or pairing didn't work and the panel is closed.
+    pub notify_failed: bool,
 }
 
 impl Default for Bluetooth {
     fn default() -> Self {
-        Bluetooth { show_in_bar: true, show_count: true, start: "on".into() }
+        Bluetooth {
+            show_in_bar: true,
+            show_count: true,
+            start: "on".into(),
+            notify_battery: true,
+            low_battery: 20,
+            notify_failed: true,
+        }
     }
 }
 
@@ -410,6 +426,9 @@ drag = true
 
 [network]
 show_in_bar = true
+# Notifications: the connection was lost (and is back), connecting didn't work.
+notify_lost = true
+notify_failed = true
 
 [bluetooth]
 show_in_bar = true
@@ -417,6 +436,10 @@ show_in_bar = true
 show_count = true
 # When the computer starts: "on", "off" or "last" (as it was).
 start = "on"
+# Notifications: a battery is low (percent), connecting or pairing didn't work.
+notify_battery = true
+low_battery = 20
+notify_failed = true
 
 # PlayStation 5 controllers; see Settings → Input → Controller.
 # "system" leaves a part to the system and games.

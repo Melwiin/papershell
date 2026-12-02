@@ -39,6 +39,7 @@ pub struct Network {
     failed: RefCell<Option<(Vec<u8>, String)>>,
     vpn_failed: RefCell<Option<(String, String)>>,
     listeners: RefCell<Vec<Rc<Listener>>>,
+    dropped: RefCell<Vec<Box<dyn Fn(u32)>>>,
 }
 
 fn section(pairs: Vec<(&str, glib::Variant)>) -> Props {
@@ -75,6 +76,7 @@ impl Network {
                 failed: RefCell::default(),
                 vpn_failed: RefCell::default(),
                 listeners: RefCell::default(),
+                dropped: RefCell::default(),
             }
         })
     }
@@ -96,6 +98,11 @@ impl Network {
     pub fn connect(&self, f: impl Fn(&State) + 'static) {
         f(&self.state());
         self.listeners.borrow_mut().push(Rc::new(Box::new(f)));
+    }
+
+    /// Hear when a device loses its connection, and the reason (NMDeviceStateReason).
+    pub fn connect_dropped(&self, f: impl Fn(u32) + 'static) {
+        self.dropped.borrow_mut().push(Box::new(f));
     }
 
     fn update(&self) {
@@ -156,7 +163,13 @@ impl Network {
             (CONNECTION, "Updated") => self.fetch_one(s.path.to_owned()),
             (DEVICE, "StateChanged") => {
                 let wifi = self.state.borrow().wifi.as_ref().is_some_and(|w| w.path == s.path);
-                if let Some((new, _, why)) = s.args.get::<(u32, u32, u32)>().filter(|_| wifi) {
+                let Some((new, old, why)) = s.args.get::<(u32, u32, u32)>() else { return };
+                if old == 100 && new != 100 {
+                    for f in self.dropped.borrow().iter() {
+                        f(why);
+                    }
+                }
+                if wifi {
                     self.progress(new, why);
                 }
             }

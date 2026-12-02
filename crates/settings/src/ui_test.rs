@@ -221,6 +221,10 @@ fn network(app: &std::rc::Rc<App>, fake: &std::rc::Rc<nm::FakeNm>) {
     assert!(texts(&row(app, "eduroam")).contains("User name"));
     assert!(find::<gtk::Button>(&row(app, "eduroam"), |_| true).is_empty());
 
+    click(&row(app, "Connection lost"), "OFF");
+    click(&row(app, "Connecting didn't work"), "OFF");
+    assert!(!file().network.notify_lost && !file().network.notify_failed);
+    settle();
     click(&row(app, "Show the network"), "OFF");
     assert!(!file().network.show_in_bar);
     click(&row(app, "Show the network"), "ON");
@@ -389,6 +393,12 @@ fn bluetooth(app: &std::rc::Rc<App>, fake: &std::rc::Rc<bluez::FakeBluez>) {
     app.go(Page::Bluetooth);
     wait_for("devices", || has_row(app, "Headphones") && has_row(app, "Pad"));
     click(&row(app, "When the computer starts"), "AS IT WAS");
+    click(&row(app, "Low battery"), "OFF");
+    click(&row(app, "Low means"), "+");
+    click(&row(app, "Connecting didn't work"), "OFF");
+    let c = file().bluetooth;
+    assert_eq!((c.notify_battery, c.low_battery, c.notify_failed), (false, 25, false));
+    settle();
     click(&row(app, "Show Bluetooth"), "OFF");
     settle();
     click(&row(app, "Show how many devices are connected"), "OFF");

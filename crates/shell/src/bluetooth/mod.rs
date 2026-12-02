@@ -21,7 +21,7 @@ pub use panel::BluetoothPanel;
 const ON: &str = "\u{f00af}";
 const OFF: &str = "\u{f00b2}";
 
-fn glyph(kind: Kind) -> &'static str {
+pub fn glyph(kind: Kind) -> &'static str {
     match kind {
         Kind::Headphones => "\u{f025}",
         Kind::Speaker => "\u{f04c3}",

@@ -221,14 +221,14 @@ pub struct Sink {
     pub default: bool,
 }
 
-fn cmd(title: &str, key: &str, glyph: &'static str, keywords: &str, run: ShellCmd) -> Item {
+pub fn cmd(title: &str, key: &str, glyph: &'static str, keywords: &str, run: ShellCmd) -> Item {
     Item::new(Section::Commands, title, format!("cmd:{key}"), Icon::Glyph(glyph))
         .accessory("COMMAND")
         .keywords(keywords)
         .action(Action::new("Run", Run::Shell(run)))
 }
 
-pub fn commands(theme: Theme, muted: bool, sinks: &[Sink]) -> Vec<Item> {
+pub fn commands(theme: Theme, muted: bool, sinks: &[Sink], connections: Vec<Item>) -> Vec<Item> {
     let mut v = vec![
         cmd("Paper theme", "theme-paper", G_SUN, "light mode bright appearance", ShellCmd::Theme(Theme::Paper))
             .subtitle(if theme == Theme::Paper { "Active" } else { "Switch to the light theme" }),
@@ -270,6 +270,7 @@ pub fn commands(theme: Theme, muted: bool, sinks: &[Sink]) -> Vec<Item> {
             .subtitle("Switch audio output"),
         );
     }
+    v.extend(connections);
     v.extend([
         cmd("Session", "session-panel", G_POWER, "power menu lock suspend reboot shutdown logout", ShellCmd::PowerPanel)
             .subtitle("Open the session panel"),

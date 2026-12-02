@@ -38,6 +38,7 @@ pub struct Shell {
     network: Option<NetworkBits>,
     bluetooth: Option<BluetoothBits>,
     drag: Option<crate::drag::Drag>,
+    alerts: RefCell<Option<Rc<crate::connections::alerts::Alerts>>>,
     power_ui: Rc<PowerPanel>,
     power_panel: Rc<Panel>,
     power_cells: RefCell<Vec<gtk::Button>>,
@@ -286,6 +287,7 @@ impl Shell {
                 audio_panel,
                 network,
                 bluetooth,
+                alerts: RefCell::default(),
                 drag: crate::drag::Drag::start().inspect_err(|e| eprintln!("papershell: dragging: {e}")).ok(),
                 power_ui,
                 power_panel,
@@ -320,6 +322,34 @@ impl Shell {
             },
         );
         *shell.notifications.borrow_mut() = Some(center.clone());
+
+        // What they have to say.
+        let weak = Rc::downgrade(&shell);
+        center.connect_own(move |action| {
+            let Some(s) = weak.upgrade() else { return };
+            let panel = match action {
+                crate::connections::alerts::NETWORK => "network",
+                crate::connections::alerts::BLUETOOTH => "bluetooth",
+                _ => return,
+            };
+            if !s.panel_open(panel) {
+                s.toggle_panel_named(panel);
+            }
+        });
+        let (w1, w2, c) = (Rc::downgrade(&shell), Rc::downgrade(&shell), Rc::downgrade(&center));
+        *shell.alerts.borrow_mut() = Some(crate::connections::alerts::Alerts::start(
+            shell.network().as_ref(),
+            shell.bluetooth().as_ref(),
+            crate::connections::alerts::Surroundings {
+                config: Box::new(move || w1.upgrade().map(|s| s.config.borrow().clone()).unwrap_or_default()),
+                open: Box::new(move |p| w2.upgrade().is_some_and(|s| s.panel_open(p))),
+                tell: Box::new(move |n| {
+                    if let Some(c) = c.upgrade() {
+                        c.add(n, None);
+                    }
+                }),
+            },
+        ));
 
         if let Some(b) = &shell.bluetooth {
             let w = Rc::downgrade(&shell);
@@ -583,6 +613,21 @@ impl Shell {
         }
     }
 
+    pub fn network(&self) -> Option<Rc<Network>> {
+        self.network.as_ref().map(|n| n.ctl.clone())
+    }
+
+    pub fn bluetooth(&self) -> Option<Rc<Bluetooth>> {
+        self.bluetooth.as_ref().map(|b| b.ctl.clone())
+    }
+
+    fn panel_open(&self, name: &str) -> bool {
+        match name {
+            "network" => self.network.as_ref().is_some_and(|n| n.panel.is_open()),
+            _ => self.bluetooth.as_ref().is_some_and(|b| b.panel.is_open()),
+        }
+    }
+
     pub fn notifications(&self) -> Option<Rc<Center>> {
         self.notifications.borrow().clone()
     }
@@ -683,7 +728,10 @@ impl Shell {
                 default: d.name == st.default_sink,
             })
             .collect();
-        crate::launcher::sources::commands(self.theme.get(), muted, &sinks)
+        let net = self.network.as_ref().map(|n| n.ctl.state());
+        let bt = self.bluetooth.as_ref().map(|b| b.ctl.state());
+        let connections = crate::connections::commands(net.as_ref(), bt.as_ref());
+        crate::launcher::sources::commands(self.theme.get(), muted, &sinks, connections)
     }
 
     fn run_shell_cmd(self: &Rc<Self>, cmd: ShellCmd) {
@@ -702,6 +750,33 @@ impl Shell {
             ShellCmd::Settings => util::open_settings(None),
             ShellCmd::AudioPanel => {
                 self.toggle_panel_named("audio");
+            }
+            ShellCmd::NetworkPanel => {
+                self.toggle_panel_named("network");
+            }
+            ShellCmd::BluetoothPanel => {
+                self.toggle_panel_named("bluetooth");
+            }
+            ShellCmd::Wifi(_) | ShellCmd::Join(_) | ShellCmd::Hotspot(_) | ShellCmd::Vpn(..) => {
+                let Some(n) = self.network() else { return };
+                match cmd {
+                    ShellCmd::Wifi(on) => n.set_wifi(on),
+                    ShellCmd::Join(ssid) => n.join(&ssid, None),
+                    ShellCmd::Hotspot(true) => n.start_hotspot(),
+                    ShellCmd::Hotspot(false) => n.leave(),
+                    ShellCmd::Vpn(path, on) => n.set_vpn(&path, on),
+                    _ => {}
+                }
+            }
+            ShellCmd::Bluetooth(on) => {
+                if let Some(b) = self.bluetooth() {
+                    b.set_on(on);
+                }
+            }
+            ShellCmd::Device(path, on) => {
+                if let Some(b) = self.bluetooth() {
+                    if on { b.connect_device(&path) } else { b.disconnect_device(&path) }
+                }
             }
             ShellCmd::PowerPanel => {
                 self.toggle_panel_named("power");

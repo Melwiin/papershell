@@ -16,6 +16,8 @@
 //!   papershell notify TITLE [BODY] …  make a notification (`notify --help`)
 //!   papershell notify test     ready-made notifications to try
 //!   papershell notifications   open/close the hub; list | clear | close ID | act ID ACTION | dnd [on|off|toggle]
+//!   papershell network         open/close the network panel; status | list | wifi on|off | connect NAME | …
+//!   papershell bluetooth       open/close the Bluetooth panel; status | list | on | off | connect NAME | …
 //!   papershell displays        what's connected, and what papershell would do
 //!   papershell workspaces      (re)create bspwm desktops from the config
 //!   papershell quit            stop the running shell
@@ -27,6 +29,7 @@ mod audio;
 mod bar;
 mod bluetooth;
 mod bspwm;
+mod connections;
 mod controller;
 mod dashboard;
 mod display_cards;
@@ -62,7 +65,7 @@ use state::State;
 use theme::Theme;
 
 const APP_ID: &str = "dev.papershell.Shell";
-const USAGE: &str = "usage: papershell [theme [toggle|paper|ink|light|dark] | panel audio|network|bluetooth|power | dashboard | launcher | wallpaper [set FILE [--theme paper|ink] [--monitor NAME]] | settings [PAGE] | notify … | notifications … | displays … | restart | workspace N | send N | workspaces | quit]\n";
+const USAGE: &str = "usage: papershell [theme [toggle|paper|ink|light|dark] | panel audio|network|bluetooth|power | dashboard | launcher | wallpaper [set FILE [--theme paper|ink] [--monitor NAME]] | settings [PAGE] | notify … | notifications … | network … | bluetooth … | displays … | restart | workspace N | send N | workspaces | quit]\n";
 
 fn main() -> glib::ExitCode {
     // Used by hot reload to check a freshly built binary actually starts.
@@ -238,6 +241,26 @@ fn main() -> glib::ExitCode {
                     return glib::ExitCode::FAILURE;
                 };
                 match notifications::command(&s, rest) {
+                    Ok(text) => {
+                        cmd.print_literal(&text);
+                        glib::ExitCode::SUCCESS
+                    }
+                    Err(e) => {
+                        cmd.printerr_literal(&format!("{e}\n"));
+                        glib::ExitCode::FAILURE
+                    }
+                }
+            }
+            [what @ ("network" | "bluetooth"), rest @ ..] => {
+                let Some(s) = shell.borrow().clone() else {
+                    cmd.printerr_literal("papershell is not running\n");
+                    return glib::ExitCode::FAILURE;
+                };
+                let r = match *what {
+                    "network" => connections::cli::network(&s, rest),
+                    _ => connections::cli::bluetooth(&s, rest),
+                };
+                match r {
                     Ok(text) => {
                         cmd.print_literal(&text);
                         glib::ExitCode::SUCCESS

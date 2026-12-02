@@ -55,6 +55,16 @@ pub enum ShellCmd {
     Notifications,
     ToggleDoNotDisturb,
     AudioPanel,
+    NetworkPanel,
+    Wifi(bool),
+    /// A network, by its name on the air.
+    Join(Vec<u8>),
+    Hotspot(bool),
+    /// A VPN's or device's object.
+    Vpn(String, bool),
+    BluetoothPanel,
+    Bluetooth(bool),
+    Device(String, bool),
     PowerPanel,
     ToggleMute,
     SetSink(String),

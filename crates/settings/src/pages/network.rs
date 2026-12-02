@@ -168,6 +168,15 @@ pub fn build(app: &Rc<App>) -> Vec<gtk::Box> {
             a.save(&[Change::bool("network", "show_in_bar", v)]);
         }
     });
+    let notify = |key: &'static str, on: bool| {
+        let a = Rc::downgrade(app);
+        toggle(on, move |v| {
+            if let Some(a) = a.upgrade() {
+                a.save(&[Change::bool("network", key, v)]);
+            }
+        })
+    };
+    let cfg = app.store.get().network;
     vec![
         trial,
         part("NETWORKMANAGER", |s| !s.running, vec![row("NetworkManager isn't running", "It manages the connections shown here.", &text("", "set-desc"))]),
@@ -199,6 +208,13 @@ pub fn build(app: &Rc<App>) -> Vec<gtk::Box> {
             ],
         ),
         part("VPN", |s| !s.vpns.is_empty(), vec![slot(|_, s| format!("{:?} {:?}", s.vpns, s.vpn_failed), vpns)]),
+        section(
+            "NOTIFICATIONS",
+            &[
+                row("Connection lost", "And when it's back. Not when you disconnect yourself.", &notify("notify_lost", cfg.notify_lost)),
+                row("Connecting didn't work", "When the network panel is closed.", &notify("notify_failed", cfg.notify_failed)),
+            ],
+        ),
         section("IN THE BAR", &[row("Show the network", "", &shown)]),
     ]
 }
