@@ -7,6 +7,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use gtk::{glib, pango, prelude::*};
+use papershell_core::icon::Icon;
 use papershell_core::network::agent::Request;
 use papershell_core::network::model::{Network as Found, band};
 use papershell_core::network::{Connectivity, Link, Network, Security, State};
@@ -53,7 +54,7 @@ struct Row {
     button: gtk::Button,
     name: gtk::Label,
     note: gtk::Label,
-    lock: gtk::Label,
+    lock: Icon,
     meter: Meter,
     /// Below the row while it's unfolded.
     detail: gtk::Box,
@@ -76,7 +77,7 @@ impl Row {
         name.set_hexpand(true);
         name.set_ellipsize(pango::EllipsizeMode::End);
         let note = mono("", "net-note");
-        let lock = plain(LOCK, "icon");
+        let lock = Icon::new(LOCK, 16);
         lock.add_css_class("net-lock");
         let meter = Meter::new(4);
         for w in [mark.upcast_ref::<gtk::Widget>(), name.upcast_ref(), note.upcast_ref(), lock.upcast_ref(), meter.widget.upcast_ref()] {
@@ -336,9 +337,8 @@ impl NetworkPanel {
         });
         let line = |glyph: &str, name: &str, about: String| {
             let h = gtk::Box::new(gtk::Orientation::Horizontal, 14);
-            let icon = plain(glyph, "icon");
+            let icon = Icon::new(glyph, 24);
             icon.add_css_class("net-icon");
-            icon.set_width_request(24);
             h.append(&icon);
             let v = gtk::Box::new(gtk::Orientation::Vertical, 3);
             let n = plain(name, "device-name");

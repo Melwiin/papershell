@@ -20,6 +20,7 @@ use std::rc::{Rc, Weak};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use gtk::gdk_pixbuf::Pixbuf;
+use papershell_core::icon::Icon;
 use gtk::{glib, prelude::*};
 use serde::{Deserialize, Serialize};
 
@@ -383,8 +384,7 @@ pub fn cell(center: &Rc<Center>, on_click: impl Fn() + 'static) -> gtk::Button {
     b.set_cursor_from_name(Some("pointer"));
     b.update_property(&[gtk::accessible::Property::Label("Notifications")]);
     let h = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    let icon = gtk::Label::new(None);
-    icon.add_css_class("icon");
+    let icon = Icon::new("", 17);
     let count = gtk::Label::new(None);
     count.add_css_class("label-mono");
     count.add_css_class("bell-count");
@@ -397,7 +397,7 @@ pub fn cell(center: &Rc<Center>, on_click: impl Fn() + 'static) -> gtk::Button {
     center.connect(move |c| {
         let (Some(b), Some(icon), Some(count)) = (b2.upgrade(), icon.upgrade(), count.upgrade()) else { return };
         let n = c.unread();
-        icon.set_text(if c.do_not_disturb() { "\u{f1f6}" } else { "\u{f0f3}" });
+        icon.set(if c.do_not_disturb() { "\u{f1f6}" } else { "\u{f0f3}" });
         count.set_text(&if n > 99 { "99+".into() } else { n.to_string() });
         count.set_visible(n > 0);
         for (class, on) in [("has-new", n > 0), ("quiet", c.do_not_disturb())] {

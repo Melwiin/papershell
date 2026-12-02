@@ -5,6 +5,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 
 use gtk::{pango, prelude::*};
+use papershell_core::icon::Icon;
 use papershell_core::bluetooth::{Bluetooth, Busy, Device, State};
 
 use super::glyph;
@@ -39,7 +40,7 @@ struct Row {
     path: String,
     widget: gtk::Box,
     button: gtk::Button,
-    icon: gtk::Label,
+    icon: Icon,
     name: gtk::Label,
     note: gtk::Label,
     detail: gtk::Box,
@@ -56,10 +57,8 @@ impl Row {
         let mark = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         mark.add_css_class("mark");
         mark.set_valign(gtk::Align::Center);
-        let icon = plain("", "icon");
+        let icon = Icon::new("", 20);
         icon.add_css_class("bt-icon");
-        icon.set_width_request(20);
-        icon.set_xalign(0.5);
         let name = plain("", "net-name");
         name.set_hexpand(true);
         name.set_wrap(false);
@@ -78,7 +77,7 @@ impl Row {
     }
 
     fn update(&self, d: &Device, failed: bool) {
-        self.icon.set_text(glyph(d.kind));
+        self.icon.set(glyph(d.kind));
         self.name.set_text(&d.name);
         let note = match (d.busy, d.connected, d.battery) {
             (Some(Busy::Pairing), ..) => "PAIRING".into(),

@@ -7,6 +7,7 @@ mod ui_test;
 use std::rc::Rc;
 
 use gtk::{gdk, prelude::*};
+use papershell_core::icon::Icon;
 use papershell_core::network::{Connectivity, Link, Network, State};
 
 use crate::parts::set_class;
@@ -61,8 +62,7 @@ pub fn cell(net: &Rc<Network>, on_click: impl Fn(&gtk::Button) + 'static) -> gtk
     b.add_css_class("status");
     b.set_cursor_from_name(Some("pointer"));
     let h = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    let icon = gtk::Label::new(None);
-    icon.add_css_class("icon");
+    let icon = Icon::new("", 17);
     let alert = gtk::Label::new(Some("!"));
     alert.add_css_class("label-mono");
     alert.add_css_class("bell-count");
@@ -86,7 +86,7 @@ pub fn cell(net: &Rc<Network>, on_click: impl Fn(&gtk::Button) + 'static) -> gtk
     net.connect(move |st| {
         let (Some(b), Some(icon), Some(alert)) = (b2.upgrade(), icon.upgrade(), alert.upgrade()) else { return };
         let (glyph, label) = glyph(st);
-        icon.set_text(glyph);
+        icon.set(glyph);
         b.update_property(&[gtk::accessible::Property::Label(&label)]);
         alert.set_visible(trouble(st).is_some());
         set_class(&b, "on", connected(st));

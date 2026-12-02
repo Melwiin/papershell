@@ -26,9 +26,8 @@ fn rows(root: &impl IsA<gtk::Widget>) -> Vec<gtk::Box> {
     find::<gtk::Box>(root, &|b| b.has_css_class("net-row"))
 }
 
-/// What a row says, without its icon.
 fn says(r: &gtk::Box) -> String {
-    texts(r).split('|').skip(1).collect::<Vec<_>>().join("|")
+    texts(r)
 }
 
 fn row(root: &impl IsA<gtk::Widget>, name: &str) -> gtk::Box {

@@ -7,6 +7,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use gtk::{glib, prelude::*};
+use papershell_core::icon::Icon;
 
 use crate::config::Power as PowerCfg;
 use crate::theme::Palette;
@@ -131,9 +132,7 @@ pub fn perform(action: Action, cfg: &PowerCfg, palette: &Palette) {
 
 pub fn cell(on_click: impl Fn(&gtk::Button) + 'static) -> gtk::Button {
     let b = gtk::Button::new();
-    let icon = gtk::Label::new(Some(POWER_GLYPH));
-    icon.add_css_class("icon");
-    b.set_child(Some(&icon));
+    b.set_child(Some(&Icon::new(POWER_GLYPH, 17)));
     b.add_css_class("cell");
     b.add_css_class("power");
     b.set_cursor_from_name(Some("pointer"));

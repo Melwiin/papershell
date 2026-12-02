@@ -9,6 +9,7 @@ mod ui_test;
 use std::rc::Rc;
 
 use gtk::{gdk, prelude::*};
+use papershell_core::icon::Icon;
 use papershell_core::bluetooth::{Bluetooth, Kind, State};
 
 use crate::parts::set_class;
@@ -52,8 +53,7 @@ pub fn cell(bt: &Rc<Bluetooth>, on_click: impl Fn(&gtk::Button) + 'static) -> gt
     b.add_css_class("status");
     b.set_cursor_from_name(Some("pointer"));
     let h = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    let icon = gtk::Label::new(None);
-    icon.add_css_class("icon");
+    let icon = Icon::new("", 17);
     let count = gtk::Label::new(None);
     count.add_css_class("label-mono");
     count.add_css_class("bell-count");
@@ -81,7 +81,7 @@ pub fn cell(bt: &Rc<Bluetooth>, on_click: impl Fn(&gtk::Button) + 'static) -> gt
     let (b2, icon, count) = (b.downgrade(), icon.downgrade(), count.downgrade());
     bt.connect(move |st| {
         let (Some(b), Some(icon), Some(count)) = (b2.upgrade(), icon.upgrade(), count.upgrade()) else { return };
-        icon.set_text(if st.on() { ON } else { OFF });
+        icon.set(if st.on() { ON } else { OFF });
         let n = st.connected();
         count.set_text(&n.to_string());
         count.set_visible(st.on() && n > 0);

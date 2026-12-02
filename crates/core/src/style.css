@@ -124,7 +124,7 @@ window.papershell {
   background-color: {{surface}};
 }
 .bar .power {
-  padding: 0 18px;
+  padding: 0 15px;
   color: {{text}};
 }
 
@@ -598,7 +598,7 @@ scale:hover slider {
 
 /* ── Network ─────────────────────────────────────────────────────── */
 .bar .status {
-  padding: 0 16px;
+  padding: 0 15px;
   color: {{muted}};
   transition: background-color 120ms ease, color 120ms ease;
 }
@@ -626,7 +626,7 @@ scale:hover slider {
 
 /* ── Notifications ───────────────────────────────────────────────── */
 .bar .bell {
-  padding: 0 18px;
+  padding: 0 15px;
   color: {{muted}};
   transition: background-color 120ms ease, color 120ms ease;
 }

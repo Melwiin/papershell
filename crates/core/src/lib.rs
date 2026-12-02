@@ -7,6 +7,7 @@ pub mod config;
 pub mod controller;
 pub mod displays;
 pub mod hotreload;
+pub mod icon;
 pub mod network;
 pub mod state;
 pub mod theme;
