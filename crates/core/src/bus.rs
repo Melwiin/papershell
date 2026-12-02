@@ -71,6 +71,9 @@ pub struct Signal<'a> {
     pub args: &'a glib::Variant,
 }
 
+/// Path, interface, member, arguments.
+type Change = (String, String, String, glib::Variant);
+
 type OnSignal = Box<dyn Fn(&Signal)>;
 
 pub struct Objects {
@@ -78,6 +81,8 @@ pub struct Objects {
     name: &'static str,
     root: &'static str,
     tree: RefCell<Tree>,
+    /// Changes heard while everything is being read; they're applied on top of it.
+    heard: RefCell<Option<Vec<Change>>>,
     /// The service's unique name while it runs.
     owner: RefCell<Option<String>>,
     pending: Cell<bool>,
@@ -102,6 +107,7 @@ impl Objects {
             name,
             root,
             tree: RefCell::default(),
+            heard: RefCell::default(),
             owner: RefCell::default(),
             pending: Cell::new(false),
             on_change: Box::new(on_change),
@@ -156,9 +162,10 @@ impl Objects {
         self.tree.borrow()
     }
 
-    /// Read everything anew. The answer is handled in order with the signals,
-    /// so nothing that changes meanwhile is lost.
+    /// Read everything anew. The answer may be handled a moment after signals that
+    /// were sent later, so those are kept and applied once it's there.
     fn load(self: &Rc<Self>) {
+        *self.heard.borrow_mut() = Some(Vec::new());
         let weak = Rc::downgrade(self);
         self.conn.call(
             Some(self.name),
@@ -172,9 +179,14 @@ impl Objects {
             gio::Cancellable::NONE,
             move |r| {
                 let Some(o) = weak.upgrade() else { return };
+                let heard = o.heard.take().unwrap_or_default();
                 match r {
                     Ok(v) => {
                         *o.tree.borrow_mut() = tree(&v.child_value(0));
+                        // Older ones are in the answer already; in order they end up the same.
+                        for (path, interface, member, args) in &heard {
+                            o.apply(&Signal { path, interface, member, args });
+                        }
                         o.changed();
                     }
                     Err(e) => eprintln!("papershell: {}: {}", o.name, message(&e)),
@@ -184,6 +196,15 @@ impl Objects {
     }
 
     fn signal(self: &Rc<Self>, s: &Signal) {
+        if matches!(s.interface, MANAGER | PROPERTIES) {
+            if let Some(h) = self.heard.borrow_mut().as_mut() {
+                h.push((s.path.to_owned(), s.interface.to_owned(), s.member.to_owned(), s.args.clone()));
+            }
+        }
+        self.apply(s);
+    }
+
+    fn apply(self: &Rc<Self>, s: &Signal) {
         match (s.interface, s.member) {
             (MANAGER, "InterfacesAdded") => {
                 let Some(p) = s.args.child_value(0).str().map(str::to_owned) else { return };
