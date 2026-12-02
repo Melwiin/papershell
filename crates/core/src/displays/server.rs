@@ -33,6 +33,20 @@ fn permitted(simulation: bool, live: bool) -> Result<(), String> {
     Err("Live switching is off, so nothing is applied. It's at the bottom of the Displays page.".into())
 }
 
+/// Is this a graphics driver that can't be trusted with every change (see
+/// [`nvidia::forbidden`])? `PAPERSHELL_LIMITED` says so in a simulation.
+pub fn limited() -> bool {
+    match simulated() {
+        Some(_) => std::env::var_os("PAPERSHELL_LIMITED").is_some(),
+        None => nvidia::present(),
+    }
+}
+
+/// Why `targets` can't be applied on this driver, if so.
+pub fn refused(setup: &Setup, targets: &[Target]) -> Option<String> {
+    nvidia::forbidden(setup, targets).filter(|_| limited())
+}
+
 pub fn read() -> Result<Setup, String> {
     match simulated() {
         Some(p) => {
@@ -61,7 +75,7 @@ pub fn execute(setup: &Setup, targets: &[Target]) -> Result<(), Trouble> {
     if simulated().is_none() && fullscreen() {
         return Err(Trouble::Refused("Close the fullscreen window (a game?) first.".into()));
     }
-    if let Some(why) = nvidia::forbidden(setup, targets).filter(|_| simulated().is_none() && nvidia::present()) {
+    if let Some(why) = refused(setup, targets) {
         return Err(Trouble::Refused(why));
     }
     restore(setup, targets)

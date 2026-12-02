@@ -25,6 +25,7 @@ mod bar;
 mod bspwm;
 mod dashboard;
 mod display_cards;
+mod display_popup;
 mod displays;
 mod hotplug;
 mod launcher;
@@ -61,7 +62,7 @@ fn main() -> glib::ExitCode {
     // Needs no running shell (nor GTK) — except for windows to identify screens.
     let args: Vec<String> = std::env::args().skip(1).collect();
     let word = |i: usize| args.get(i).map(String::as_str);
-    if word(0) == Some("displays") && word(1) != Some("identify") {
+    if word(0) == Some("displays") && !matches!(word(1), Some("identify" | "popup")) {
         return glib::ExitCode::from(displays::run(&args[1..]));
     }
 
@@ -214,6 +215,14 @@ fn main() -> glib::ExitCode {
                         glib::ExitCode::FAILURE
                     }
                 }
+            }
+            ["displays", "popup"] => {
+                let Some(s) = shell.borrow().clone() else {
+                    cmd.printerr_literal("papershell is not running\n");
+                    return glib::ExitCode::FAILURE;
+                };
+                s.toggle_display_popup();
+                glib::ExitCode::SUCCESS
             }
             ["displays", "identify"] => {
                 if shell.borrow().is_none() {

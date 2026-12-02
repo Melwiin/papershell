@@ -47,6 +47,9 @@ pub type Homes = BTreeMap<String, Seat>;
 pub struct Place {
     /// Showing a picture now (bspwm names), the main one first.
     pub active: Vec<String>,
+    /// Not showing anything anyone sees, but bspwm must keep them: it would only
+    /// make them anew (their output is still switched on).
+    pub keep: Vec<String>,
     /// Homes in numbering order, including absent ones that count.
     pub homes: Vec<String>,
     /// bspwm name → home, where they differ (the socket, so a renamed
@@ -180,7 +183,8 @@ pub fn next_ops(cfg: &Workspaces, place: &Place, mons: &[Mon], homes: &mut Homes
     // 2. Monitors that are gone, now that nothing is left on them.
     let gone: Vec<Op> = mons
         .iter()
-        .filter(|m| !place.active.contains(&m.name) && m.desks.iter().all(|d| d.name == PLACEHOLDER))
+        .filter(|m| !place.active.contains(&m.name) && !place.keep.contains(&m.name))
+        .filter(|m| m.desks.iter().all(|d| d.name == PLACEHOLDER))
         .map(|m| Op::RemoveMonitor { monitor: m.name.clone() })
         .collect();
     if !gone.is_empty() {
@@ -311,7 +315,7 @@ fn place_from(
         // No idea what's on: trust bspwm.
         let mut homes: Vec<String> = cfg.monitors.iter().filter(|m| known.contains(m)).cloned().collect();
         homes.extend(known.iter().filter(|m| !homes.contains(m)).cloned().collect::<Vec<_>>());
-        return Place { active: known.to_vec(), homes, aliases: BTreeMap::new() };
+        return Place { active: known.to_vec(), keep: vec![], homes, aliases: BTreeMap::new() };
     };
     let aliases: BTreeMap<String, String> = setup.sockets.iter().cloned().collect();
     let home = |m: &str| aliases.get(m).cloned().unwrap_or_else(|| m.to_owned());
@@ -343,7 +347,7 @@ fn place_from(
             homes.push(h);
         }
     }
-    Place { active, homes, aliases }
+    Place { active, keep: setup.stale.clone(), homes, aliases }
 }
 
 fn homes_path() -> std::path::PathBuf {
@@ -409,10 +413,10 @@ pub fn selector(cfg: &Workspaces, n: usize) -> Option<String> {
     if cfg.restart_per_monitor {
         return restarting(cfg, n);
     }
-    let place = place(cfg);
-    let name = continuing(cfg, &place, n)?;
-    let all: Vec<Desk> = read().into_iter().flat_map(|m| m.desks).collect();
-    all.into_iter().find(|d| d.name == name).map(|d| d.id)
+    // On every key press, so: no screens, no files, two quick questions.
+    let name = continuing(cfg, n)?;
+    let ids = lines(&["query", "-D"]);
+    ids.into_iter().zip(lines(&["query", "-D", "--names"])).find(|(_, d)| *d == name).map(|(id, _)| id)
 }
 
 fn restarting(cfg: &Workspaces, n: usize) -> Option<String> {
@@ -420,11 +424,10 @@ fn restarting(cfg: &Workspaces, n: usize) -> Option<String> {
     (n >= 1 && n <= cfg.per_monitor.max(9)).then(|| format!("focused:^{n}"))
 }
 
-/// The label of workspace `n`.
-fn continuing(cfg: &Workspaces, place: &Place, n: usize) -> Option<String> {
-    let per = cfg.per_monitor.max(1);
-    let home = place.homes.get(n.checked_sub(1)? / per)?;
-    Some(label(cfg, place, home, (n - 1) % per))
+/// The label of workspace `n`: numbering runs on, whatever the monitors.
+fn continuing(cfg: &Workspaces, n: usize) -> Option<String> {
+    let i = n.checked_sub(1)?;
+    Some(cfg.labels.get(i).cloned().unwrap_or_else(|| n.to_string()))
 }
 
 #[cfg(test)]
@@ -548,6 +551,7 @@ mod tests {
     fn place(active: &[&str]) -> Place {
         Place {
             active: active.iter().map(|s| s.to_string()).collect(),
+            keep: vec![],
             homes: vec!["DP-0".into(), "DP-2".into()],
             aliases: BTreeMap::new(),
         }
@@ -597,7 +601,7 @@ mod tests {
         f.settle(&cfg(), &place(&["DP-2"]), &mut h);
         assert_eq!(f.show(), "DP-2 四五六一二三");
         assert_eq!(f.window("code"), "DP-2:二");
-        assert_eq!(continuing(&cfg(), &place(&["DP-2"]), 2).as_deref(), Some("二"));
+        assert_eq!(continuing(&cfg(), 2).as_deref(), Some("二"));
         f.mons.push(Mon { name: "DP-0".into(), desks: vec![] });
         f.add("DP-0", "Desktop");
         f.settle(&cfg(), &place(&["DP-0", "DP-2"]), &mut h);
@@ -699,6 +703,21 @@ mod tests {
     }
 
     #[test]
+    fn a_dropped_screen_that_is_still_switched_on_stays_empty() {
+        let (mut f, mut h) = (desk(), Homes::new());
+        f.open("mail", "四");
+        f.settle(&cfg(), &place(&["DP-0", "DP-2"]), &mut h);
+        let gone = Place { keep: vec!["DP-2".into()], ..place(&["DP-0"]) };
+        f.settle(&cfg(), &gone, &mut h);
+        assert_eq!(f.show(), format!("DP-2 {PLACEHOLDER} | DP-0 一二三四五六"));
+        assert_eq!(f.window("mail"), "DP-0:四");
+        // Nothing more to do, however often we're asked.
+        assert_eq!(f.settle(&cfg(), &gone, &mut h), 0);
+        f.settle(&cfg(), &place(&["DP-0", "DP-2"]), &mut h);
+        assert_eq!((f.show().as_str(), f.window("mail").as_str()), ("DP-2 四五六 | DP-0 一二三", "DP-2:四"));
+    }
+
+    #[test]
     fn swapping_the_numbering_order_renames() {
         let (mut f, mut h) = (desk(), Homes::new());
         f.open("code", "二");
@@ -791,10 +810,13 @@ mod tests {
 
     #[test]
     fn continuing_numbers_find_their_label() {
-        let p = place(&["DP-0"]);
-        assert_eq!(continuing(&cfg(), &p, 1).as_deref(), Some("一"));
-        assert_eq!(continuing(&cfg(), &p, 6).as_deref(), Some("六"));
-        assert_eq!(continuing(&cfg(), &p, 7), None);
-        assert_eq!(continuing(&cfg(), &p, 0), None);
+        // The same label a desktop gets from its home and seat.
+        let (c, p) = (cfg(), place(&["DP-0"]));
+        for n in 1..=6 {
+            let seat = label(&c, &p, &p.homes[(n - 1) / 3], (n - 1) % 3);
+            assert_eq!(continuing(&c, n), Some(seat));
+        }
+        assert_eq!(continuing(&c, 11).as_deref(), Some("11"));
+        assert_eq!(continuing(&c, 0), None);
     }
 }

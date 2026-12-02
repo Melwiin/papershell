@@ -571,3 +571,9 @@ scale:hover slider {
 }
 .ident-number { color: {{text}}; font-family: "Noto Sans CJK JP", sans-serif; font-size: 150px; }
 .ident-name { color: {{muted}}; font-size: 20px; }
+.disp-list { border: 1px solid {{line}}; }
+.disp-row { padding: 12px 16px; transition: background-color 80ms ease; }
+.disp-row + .disp-row { border-top: 1px solid {{line}}; }
+.disp-row:hover { background-color: {{surface}}; }
+.disp-row.selected { background-color: {{surface}}; box-shadow: inset 2px 0 0 {{text}}; }
+.disp-row .status-dot.none { background-color: transparent; }

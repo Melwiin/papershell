@@ -30,15 +30,29 @@ pub enum Trouble {
     Stuck(String),
 }
 
-/// What must not be changed live, if it would be: turning a screen froze this
-/// driver twice on 2026-12-02 — at once through xrandr, after some seconds as
-/// one MetaMode. Refresh rates and resolutions are fine.
+/// What must not be changed live, if it would be. On 2026-12-02 (driver
+/// 620.73.04) a turned screen could not be turned back, and a change that
+/// switched a screen off hung the driver as well. Rates, resolutions and
+/// positions of the screens that are on are fine.
 pub fn forbidden(setup: &Setup, targets: &[Target]) -> Option<String> {
-    let turned = setup.screens.iter().zip(targets).any(|(s, t)| {
+    let pairs = || setup.screens.iter().zip(targets);
+    if pairs().any(|(s, t)| {
         let now = s.active.map_or(Rotation::Normal, |a| a.rotation);
         t.spot.is_some_and(|p| p.rotation != now)
-    });
-    turned.then(|| "Rotating while running freezes the NVIDIA driver, so it's refused.".to_owned())
+    }) {
+        return Some("Rotating while running freezes the NVIDIA driver, so it's refused.".into());
+    }
+    if !setup.stale.is_empty() || pairs().any(|(s, t)| s.active.is_some() != t.spot.is_some()) {
+        return Some("Turning screens on or off while running can freeze the NVIDIA driver, so it's refused.".into());
+    }
+    let dup = |t: &[Target]| {
+        let on: Vec<&Spot> = t.iter().filter_map(|t| t.spot.as_ref()).collect();
+        on.iter().enumerate().any(|(i, a)| on[..i].iter().any(|b| (a.x, a.y) == (b.x, b.y)))
+    };
+    if dup(targets) != dup(&super::layout::current(setup)) {
+        return Some("Duplicating screens while running is untested on the NVIDIA driver, so it's refused.".into());
+    }
+    None
 }
 
 /// The driver's name for a mode, e.g. "2560x1440_144". Only if it can't mean
@@ -200,18 +214,32 @@ mod tests {
     }
 
     #[test]
-    fn rotation_is_forbidden_and_the_rest_is_not() {
+    fn only_rates_resolutions_and_positions_are_allowed() {
         let d = desk();
-        let mut t = current(&d);
+        let now = current(&d);
+        let mut t = now.clone();
         resize(&mut t, 1, Mode::new(1920, 1080, 60.0), Rotation::Normal);
         assert_eq!(forbidden(&d, &t), None);
+        let mut swapped = now.clone();
+        (swapped[0].spot.as_mut().unwrap().x, swapped[1].spot.as_mut().unwrap().x) = (0, 2560);
+        assert_eq!(forbidden(&d, &swapped), None);
+        // Turned, or turned back.
         resize(&mut t, 1, Mode::new(1920, 1080, 60.0), Rotation::Left);
-        assert!(forbidden(&d, &t).is_some());
-        // Coming back from a rotation counts as well; off doesn't.
+        assert!(forbidden(&d, &t).unwrap().contains("Rotating"));
         let mut turned = d.clone();
         turned.screens[1].active.as_mut().unwrap().rotation = Rotation::Left;
-        assert!(forbidden(&turned, &current(&d)).is_some());
-        assert_eq!(forbidden(&d, &reuse(&d, &current(&d), &current(&d), Use::Only(0))), None);
+        assert!(forbidden(&turned, &now).is_some());
+        // Off, on, only one, a screen that dropped out, duplicates.
+        let only = reuse(&d, &now, &now, Use::Only(0));
+        assert!(forbidden(&d, &only).unwrap().contains("on or off"));
+        let mut off = d.clone();
+        off.screens[1].active = None;
+        assert!(forbidden(&off, &now).is_some());
+        let mut dropped = d.clone();
+        dropped.screens.pop();
+        dropped.stale.push("DP-2".into());
+        assert!(forbidden(&dropped, &current(&dropped)).is_some());
+        assert!(forbidden(&d, &reuse(&d, &now, &now, Use::Duplicate)).unwrap().contains("Duplicating"));
     }
 
     #[test]

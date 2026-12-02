@@ -215,8 +215,7 @@ fn update_bar(app: &Rc<App>) {
     }
     let problems = layout::check(&d.setup, &d.draft);
     let locked = server::allowed().err();
-    let nvidia = server::simulated().is_none() && papershell_core::displays::nvidia::present();
-    let locked = locked.or(papershell_core::displays::nvidia::forbidden(&d.setup, &d.draft).filter(|_| nvidia));
+    let locked = locked.or_else(|| server::refused(&d.setup, &d.draft));
     let first = locked.clone().or(problems.errors.first().or(problems.warnings.first()).cloned());
     let bad = locked.is_some() || !problems.errors.is_empty();
     let (apply, discard) = (Rc::downgrade(app), Rc::downgrade(app));
@@ -562,7 +561,10 @@ fn how(app: &Rc<App>, d: &Data) -> gtk::Box {
         });
     });
     seg.add_css_class("set-segmented-cjk");
-    section("SEVERAL SCREENS", &[row("Use them to", "", &seg)])
+    let limited = server::limited();
+    seg.set_sensitive(!limited);
+    let why = if limited { "Not while running on this graphics card: its driver can freeze." } else { "" };
+    section("SEVERAL SCREENS", &[row("Use them to", why, &seg)])
 }
 
 // ───────────────────────────── The selected screen ─────────────────────────────
@@ -622,8 +624,9 @@ fn one(app: &Rc<App>, d: &Data) -> gtk::Box {
             });
         },
     );
-    onoff.set_sensitive(usable && (others_on || t.spot.is_none()));
+    onoff.set_sensitive(usable && (others_on || t.spot.is_none()) && !server::limited());
     let why = match (usable, others_on) {
+        _ if server::limited() => "Can't be changed while running on this graphics card.",
         (false, _) => "This screen reports nothing it can show.",
         (_, false) if t.spot.is_some() => "The only one that's on, so it stays on.",
         _ => "",
@@ -708,9 +711,8 @@ fn one(app: &Rc<App>, d: &Data) -> gtk::Box {
             edit(&a, |d| layout::resize(&mut d.draft, i, spot.mode, r));
         },
     );
-    rot.set_sensitive(!dup);
-    let nvidia = server::simulated().is_none() && papershell_core::displays::nvidia::present();
-    let why = if nvidia { "Can't be applied while running: it freezes the NVIDIA driver." } else { "" };
+    rot.set_sensitive(!dup && !server::limited());
+    let why = if server::limited() { "Not on this graphics card: its driver can't turn a screen back." } else { "" };
     rows.push(row("Rotation", why, &rot));
     section(&title(d, i), &rows)
 }
@@ -750,7 +752,11 @@ fn saved(app: &Rc<App>, d: &Data) -> gtk::Box {
     });
     rows.push(row(
         "Automatic",
-        "When screens are plugged in or out, use the profile that fits. Workspaces of a missing screen move to the main one, and back when it returns.",
+        if server::limited() {
+            "When a screen drops out, its workspaces move to the main one, and back when it returns. The screens themselves are left alone on this graphics card."
+        } else {
+            "When screens are plugged in or out, use the profile that fits. Workspaces of a missing screen move to the main one, and back when it returns."
+        },
         &auto,
     ));
     let fits = |p: &Profile| p.matches(&d.setup.screens).is_some();

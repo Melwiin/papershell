@@ -51,6 +51,7 @@ pub enum ShellCmd {
     WallpaperPicker,
     Dashboard,
     Settings,
+    Displays,
     AudioPanel,
     PowerPanel,
     ToggleMute,

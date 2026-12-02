@@ -101,11 +101,9 @@ pub fn begin(candidate: Profile) -> Result<Begun, String> {
         return Ok(Begun::Same);
     }
     server::allowed()?;
-    if server::simulated().is_none() && super::nvidia::present() {
-        // Said before anything is written down or tried.
-        if let Some(why) = super::nvidia::forbidden(&setup, &targets) {
-            return Err(why);
-        }
+    // Said before anything is written down or tried.
+    if let Some(why) = server::refused(&setup, &targets) {
+        return Err(why);
     }
     let id = millis();
     let before = Profile::from_setup("before", &setup);

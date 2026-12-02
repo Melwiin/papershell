@@ -22,6 +22,9 @@ const WENT: Duration = Duration::from_millis(4000);
 #[derive(Clone, Debug, PartialEq)]
 pub enum Verdict {
     Nothing,
+    /// Only the workspaces follow; the screens are left alone. The sockets of
+    /// screens that are plugged in but off.
+    Follow { unused: Vec<String> },
     /// Apply what fits; the name if it's a set never seen before.
     Apply { new: Option<String> },
     /// A layout is being tried right now.
@@ -29,12 +32,20 @@ pub enum Verdict {
 }
 
 /// Decide. Pure, for tests.
-pub fn decide(setup: &Setup, file: &profiles::File, trying: bool) -> Verdict {
+pub fn decide(setup: &Setup, file: &profiles::File, trying: bool, limited: bool) -> Verdict {
     if !file.automatic {
         return Verdict::Nothing;
     }
     if trying {
         return Verdict::Later;
+    }
+    if limited {
+        // Nothing connected: asleep. Leave the workspaces where they are.
+        if setup.screens.iter().all(|s| s.active.is_none()) {
+            return Verdict::Nothing;
+        }
+        let off = setup.screens.iter().filter(|s| s.active.is_none());
+        return Verdict::Follow { unused: off.map(|s| s.socket.clone()).collect() };
     }
     // No usable screen: they're asleep, or this is a server without any.
     let Some(p) = plan(setup, &file.profiles) else { return Verdict::Nothing };
@@ -59,6 +70,8 @@ pub struct Hotplug {
     last: RefCell<Vec<String>>,
     /// Called when a layout was applied (with the name of a new profile).
     applied: Box<dyn Fn(Option<String>)>,
+    /// Called when only the workspaces should follow.
+    followed: Box<dyn Fn(Vec<String>)>,
 }
 
 thread_local! {
@@ -66,12 +79,14 @@ thread_local! {
 }
 
 impl Hotplug {
-    pub fn start(applied: impl Fn(Option<String>) + 'static) {
+    pub fn start(applied: impl Fn(Option<String>) + 'static, followed: impl Fn(Vec<String>) + 'static) {
         if server::simulated().is_some() {
             return;
         }
         let last = server::read().map(|s| plugged(&s)).unwrap_or_default();
-        let h = Rc::new(Hotplug { newest: Cell::new(0), last: RefCell::new(last), applied: Box::new(applied) });
+        let h = Rc::new(Hotplug { newest: Cell::new(0), last: RefCell::new(last), applied: Box::new(applied),
+            followed: Box::new(followed),
+        });
         WATCHER.with(|w| *w.borrow_mut() = Some(h));
         std::thread::spawn(|| {
             if let Err(e) = listen() {
@@ -91,8 +106,9 @@ impl Hotplug {
             Err(e) => return eprintln!("papershell: displays: {e}"),
         };
         let trying = pending::load().is_some_and(|p| !p.left().is_zero());
-        match decide(&setup, &file, trying) {
+        match decide(&setup, &file, trying, server::limited()) {
             Verdict::Nothing => {}
+            Verdict::Follow { unused } => (self.followed)(unused),
             Verdict::Later => {
                 glib::timeout_add_local_once(Duration::from_secs(1), changed);
             }
@@ -173,19 +189,19 @@ mod tests {
         let f = File { automatic: false, ..file() };
         let mut one = desk();
         one.screens.pop();
-        assert_eq!(decide(&one, &f, false), Verdict::Nothing);
+        assert_eq!(decide(&one, &f, false, false), Verdict::Nothing);
     }
 
     #[test]
     fn known_and_right_needs_nothing() {
-        assert_eq!(decide(&desk(), &file(), false), Verdict::Nothing);
+        assert_eq!(decide(&desk(), &file(), false, false), Verdict::Nothing);
     }
 
     #[test]
     fn known_but_wrong_is_put_right() {
         let mut d = desk();
         d.screens[1].active = None;
-        assert_eq!(decide(&d, &file(), false), Verdict::Apply { new: None });
+        assert_eq!(decide(&d, &file(), false, false), Verdict::Apply { new: None });
     }
 
     #[test]
@@ -193,14 +209,30 @@ mod tests {
         let mut d = desk();
         d.screens.pop();
         d.stale.push("DP-2".into());
-        assert_eq!(decide(&d, &file(), false), Verdict::Apply { new: Some("HKC x".into()) });
+        assert_eq!(decide(&d, &file(), false, false), Verdict::Apply { new: Some("HKC x".into()) });
     }
 
     #[test]
     fn all_asleep_or_trying_waits() {
-        assert_eq!(decide(&setup(vec![]), &file(), false), Verdict::Nothing);
+        assert_eq!(decide(&setup(vec![]), &file(), false, false), Verdict::Nothing);
         let mut d = desk();
         d.screens[1].active = None;
-        assert_eq!(decide(&d, &file(), true), Verdict::Later);
+        assert_eq!(decide(&d, &file(), true, false), Verdict::Later);
+    }
+
+    #[test]
+    fn a_limited_driver_only_moves_workspaces() {
+        let mut d = desk();
+        d.screens.pop();
+        d.stale.push("DP-2".into());
+        assert_eq!(decide(&d, &file(), false, true), Verdict::Follow { unused: vec![] });
+        // Plugged in but off: reported, not switched on.
+        let mut d = desk();
+        d.screens[1].active = None;
+        assert_eq!(decide(&d, &file(), false, true), Verdict::Follow { unused: vec!["b".into()] });
+        // All asleep.
+        assert_eq!(decide(&setup(vec![]), &file(), false, true), Verdict::Nothing);
+        let off = File { automatic: false, ..file() };
+        assert_eq!(decide(&desk(), &off, false, true), Verdict::Nothing);
     }
 }

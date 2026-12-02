@@ -40,6 +40,7 @@ pub struct Shell {
     polkit: RefCell<Option<Rc<crate::polkit::Agent>>>,
     /// "Keep these changes?" while a screen layout is being tried.
     _confirm: Rc<crate::display_cards::Confirm>,
+    display_popup: Rc<crate::display_popup::DisplayPopup>,
     /// Monitor the picker was opened on.
     picker_monitor: RefCell<String>,
     /// We are the XSETTINGS manager (live GTK theme/cursor for other apps).
@@ -167,6 +168,7 @@ impl Shell {
                 dashboard: crate::dashboard::Dashboard::new(app, State::load().theme),
                 polkit: RefCell::default(),
                 _confirm: crate::display_cards::Confirm::start(app),
+                display_popup: crate::display_popup::DisplayPopup::new(app),
                 picker_monitor: RefCell::default(),
                 watchers: RefCell::default(),
             }
@@ -255,18 +257,35 @@ impl Shell {
         shell.setup_watchers(css_source);
         watch_monitors(&display);
         let weak = Rc::downgrade(&shell);
-        crate::hotplug::Hotplug::start(move |new| {
-            let weak = weak.clone();
-            // bspwm hears about the change at the same time; let it go first.
-            glib::timeout_add_local_once(Duration::from_millis(500), move || {
-                if let Some(s) = weak.upgrade() {
+        let weak2 = weak.clone();
+        // Screens that were plugged in but off, last time we looked.
+        let unused: RefCell<Option<Vec<String>>> = RefCell::default();
+        crate::hotplug::Hotplug::start(
+            move |new| {
+                let weak = weak.clone();
+                // bspwm hears about the change at the same time; let it go first.
+                glib::timeout_add_local_once(Duration::from_millis(500), move || {
+                    let Some(s) = weak.upgrade() else { return };
                     s.apply_workspaces();
+                    if new.is_some() && !s.display_popup.is_open() {
+                        s.toggle_display_popup();
+                    }
+                });
+            },
+            move |now| {
+                let Some(s) = weak2.upgrade() else { return };
+                s.apply_workspaces();
+                let before = unused.replace(Some(now.clone()));
+                let fresh = before.is_some_and(|b| now.iter().any(|x| !b.contains(x)));
+                if let Some(bar) = s.focused_bar().filter(|_| fresh) {
+                    s.display_popup.say(
+                        bar.mon,
+                        "A screen was connected",
+                        "It stays off for now: switching screens on while running can freeze this graphics driver.",
+                    );
                 }
-            });
-            if let Some(name) = new {
-                eprintln!("papershell: new profile {name:?}");
-            }
-        });
+            },
+        );
         shell
     }
 
@@ -317,6 +336,17 @@ impl Shell {
         self.picker.cancel();
         self.launcher.hide();
         self.dashboard.hide();
+        self.display_popup.hide();
+    }
+
+    pub fn toggle_display_popup(self: &Rc<Self>) {
+        if self.display_popup.is_open() {
+            return self.display_popup.hide();
+        }
+        self.close_panels();
+        if let Some(bar) = self.focused_bar() {
+            self.display_popup.show(bar.mon);
+        }
     }
 
     pub fn toggle_dashboard(self: &Rc<Self>) {
@@ -386,6 +416,7 @@ impl Shell {
             ShellCmd::ToggleTheme => self.set_theme(self.theme.get().toggled()),
             ShellCmd::WallpaperPicker => self.toggle_wallpaper_picker(),
             ShellCmd::Dashboard => self.toggle_dashboard(),
+            ShellCmd::Displays => self.toggle_display_popup(),
             ShellCmd::Settings => util::open_settings(None),
             ShellCmd::AudioPanel => {
                 self.toggle_panel_named("audio");

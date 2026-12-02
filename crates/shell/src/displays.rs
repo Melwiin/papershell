@@ -19,6 +19,7 @@ usage: papershell displays                 what's connected
        papershell displays keep | revert   answer that
        papershell displays apply           the profile that fits, right away (for login)
        papershell displays identify        show a number on every screen
+       papershell displays popup           choose how to use the screens
        papershell displays rename OLD NEW | delete NAME
        papershell displays name SCREEN [NAME]
        papershell displays automatic [on|off]
@@ -272,7 +273,7 @@ fn change(f: impl FnOnce(&mut profiles::File) -> Result<(), String>) -> Result<(
 }
 
 /// Try a layout, and make sure it's taken back if nobody keeps it.
-fn attempt(candidate: Profile) -> Result<(), String> {
+pub fn attempt(candidate: Profile) -> Result<(), String> {
     match pending::begin(candidate)? {
         Begun::Same => println!("Nothing to change; saved."),
         Begun::Waiting(id) => {

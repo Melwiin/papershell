@@ -13,7 +13,7 @@ use crate::x11::{self, Rect};
 const NUMERALS: [&str; 8] = ["一", "二", "三", "四", "五", "六", "七", "八"];
 const WIDTH: i32 = 440;
 
-fn mono(s: &str, class: &str) -> gtk::Label {
+pub fn mono(s: &str, class: &str) -> gtk::Label {
     let l = gtk::Label::new(Some(s));
     l.add_css_class("label-mono");
     l.add_css_class(class);
@@ -21,7 +21,7 @@ fn mono(s: &str, class: &str) -> gtk::Label {
     l
 }
 
-fn plain(s: &str, class: &str) -> gtk::Label {
+pub fn plain(s: &str, class: &str) -> gtk::Label {
     let l = gtk::Label::new(Some(s));
     l.add_css_class(class);
     l.set_xalign(0.0);
@@ -30,7 +30,7 @@ fn plain(s: &str, class: &str) -> gtk::Label {
 }
 
 /// A window the window manager leaves alone, at a fixed place.
-fn popup(app: &gtk::Application, title: &str, child: &impl IsA<gtk::Widget>, at: Rc<Cell<(i32, i32)>>) -> gtk::Window {
+pub fn popup(app: &gtk::Application, title: &str, child: &impl IsA<gtk::Widget>, at: Rc<Cell<(i32, i32)>>) -> gtk::Window {
     let w = gtk::Window::builder().application(app).title(title).decorated(false).resizable(false).build();
     w.add_css_class("papershell");
     w.set_child(Some(child));

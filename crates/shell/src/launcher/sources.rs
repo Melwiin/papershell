@@ -240,6 +240,8 @@ pub fn commands(theme: Theme, muted: bool, sinks: &[Sink]) -> Vec<Item> {
             .subtitle("Now playing and system performance · Super+D"),
         cmd("Settings", "settings", "\u{f013}", "preferences configuration options papershell theme workspaces", ShellCmd::Settings)
             .subtitle("Open papershell settings"),
+        cmd("Displays", "displays-popup", "\u{f108}", "screens monitors display profile extend project", ShellCmd::Displays)
+            .subtitle("Choose how to use the screens · Super+Shift+P"),
         cmd("Choose wallpaper", "wallpaper", G_IMAGE, "background picture picker", ShellCmd::WallpaperPicker)
             .subtitle("Open the wallpaper picker"),
         cmd("Audio", "audio-panel", G_VOLUME, "sound volume output input mic settings", ShellCmd::AudioPanel)
