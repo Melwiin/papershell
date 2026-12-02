@@ -33,6 +33,21 @@ fn rotation(r: randr::Rotation) -> Rotation {
     }
 }
 
+/// Make this output the main one. Only a label; no mode changes.
+pub fn set_primary(connector: &str) -> Res<()> {
+    let (conn, n) = x11rb::connect(None)?;
+    let root = conn.setup().roots[n].root;
+    let res = conn.randr_get_screen_resources_current(root)?.reply()?;
+    for &out in &res.outputs {
+        let info = conn.randr_get_output_info(out, res.config_timestamp)?.reply()?;
+        if info.name == connector.as_bytes() {
+            conn.randr_set_output_primary(root, out)?.check()?;
+            return Ok(());
+        }
+    }
+    Err(format!("no output called {connector}").into())
+}
+
 /// What's connected right now. Uses the server's current knowledge instead of
 /// probing the cables again, so it's instant and nothing flickers.
 pub fn read() -> Res<Setup> {

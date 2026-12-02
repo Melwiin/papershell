@@ -18,7 +18,7 @@ use papershell_core::state::State;
 use super::Page;
 use crate::app::App;
 use crate::shell;
-use crate::widgets::{button, choices, field, icon_button, mono, row, section, segmented, select, text, wide_row};
+use crate::widgets::{button, choices, field, icon_button, mono, row, section, segmented, select, text, toggle, wide_row};
 
 const NUMERALS: [&str; 8] = ["一", "二", "三", "四", "五", "六", "七", "八"];
 const CANVAS_HEIGHT: i32 = 280;
@@ -279,6 +279,7 @@ pub fn build(app: &Rc<App>) -> Vec<gtk::Box> {
     }
     out.push(one(app, &d));
     out.push(saved(app, &d));
+    out.push(live(app, &d));
     out
 }
 
@@ -712,6 +713,25 @@ fn one(app: &Rc<App>, d: &Data) -> gtk::Box {
 
 fn title(d: &Data, i: usize) -> String {
     d.screen_name(&d.setup.screens[i]).to_uppercase()
+}
+
+// ───────────────────────────── Live switching ─────────────────────────────
+
+fn live(app: &Rc<App>, d: &Data) -> gtk::Box {
+    let a = Rc::downgrade(app);
+    let sw = toggle(d.file.live, move |on| {
+        if let Some(a) = a.upgrade() {
+            a.tell_shell(&["displays", "live", if on { "on" } else { "off" }]);
+        }
+    });
+    section(
+        "EXPERIMENTAL",
+        &[row(
+            "Live switching",
+            "Apply changes right away. This has crashed the NVIDIA driver before: save your work first. Off, nothing on your screens is changed.",
+            &sw,
+        )],
+    )
 }
 
 // ───────────────────────────── Profiles ─────────────────────────────

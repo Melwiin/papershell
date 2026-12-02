@@ -11,6 +11,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 
 use super::layout::{check, resolve};
+use super::nvidia::Trouble;
 use super::profiles::{self, Profile, now};
 use super::server;
 
@@ -105,12 +106,21 @@ pub fn begin(candidate: Profile) -> Result<Begun, String> {
     // Generous until the change is through; a hanging driver still gets undone.
     let mut p = Pending { id, deadline: id + (SECONDS + 15) * 1000, before, candidate };
     write(&p)?;
-    if let Err(e) = server::execute(&setup, &targets) {
+    let trouble = match server::execute(&setup, &targets) {
+        Ok(()) => None,
+        // Don't ask a stuck driver for anything else.
+        Err(Trouble::Stuck(e)) => {
+            remove();
+            return Err(e);
+        }
+        Err(Trouble::Refused(e)) => Some(e),
+    };
+    if let Some(e) = trouble {
         let undo = put_back(&p);
         remove();
         return Err(match undo {
             Ok(()) => e,
-            Err(u) => format!("{e} (and going back failed: {u})"),
+            Err(u) => format!("{e} (and going back failed: {})", say(u)),
         });
     }
     p.deadline = millis() + SECONDS * 1000;
@@ -125,8 +135,9 @@ fn store(mut p: Profile) -> Result<(), String> {
     profiles::save(&f)
 }
 
-fn put_back(p: &Pending) -> Result<(), String> {
-    let setup = server::read()?;
+fn put_back(p: &Pending) -> Result<(), Trouble> {
+    let no = |e: String| Trouble::Refused(e);
+    let setup = server::read().map_err(no)?;
     // Screens may have come or gone meanwhile; then the usual rules decide.
     let targets = match p.before.matches(&setup.screens) {
         Some(m) => resolve(&p.before, &m, &setup).0,
@@ -136,9 +147,15 @@ fn put_back(p: &Pending) -> Result<(), String> {
         },
     };
     if let Some(e) = check(&setup, &targets).errors.first() {
-        return Err(e.clone());
+        return Err(no(e.clone()));
     }
-    server::execute(&setup, &targets)
+    server::restore(&setup, &targets)
+}
+
+fn say(t: Trouble) -> String {
+    match t {
+        Trouble::Refused(e) | Trouble::Stuck(e) => e,
+    }
 }
 
 /// Keep the change.
@@ -155,7 +172,7 @@ pub fn revert() -> Result<(), String> {
     let p = load().ok_or("There's nothing to revert.")?;
     let r = put_back(&p);
     remove();
-    r
+    r.map_err(say)
 }
 
 /// Wait for try `id` to be answered; revert it when time is up. Runs as its
@@ -179,14 +196,15 @@ pub fn watchdog(id: u64) -> Result<(), String> {
         Some(p) if p.id == id => {
             let mut r = put_back(&p);
             for _ in 0..3 {
-                if r.is_ok() {
+                // Never ask a stuck driver again.
+                if !matches!(r, Err(Trouble::Refused(_))) {
                     break;
                 }
                 std::thread::sleep(Duration::from_millis(700));
                 r = put_back(&p);
             }
             remove();
-            r
+            r.map_err(say)
         }
         _ => Ok(()),
     }
