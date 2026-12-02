@@ -90,6 +90,11 @@ impl Profile {
         Profile { name: name.to_owned(), last_used: 0, screens }
     }
 
+    /// For `papershell displays try`.
+    pub fn to_toml(&self) -> Result<String, String> {
+        toml::to_string(self).map_err(|e| e.to_string())
+    }
+
     /// Does this profile describe exactly the connected monitors?
     pub fn matches(&self, screens: &[Screen]) -> Option<Match> {
         if self.screens.len() != screens.len() {
@@ -159,45 +164,102 @@ pub fn default_name(screens: &[Screen], taken: &[Profile]) -> String {
 const VERSION: u32 = 1;
 
 #[derive(Serialize, Deserialize)]
-struct File {
+struct Raw {
     version: u32,
+    #[serde(default)]
+    automatic: bool,
+    #[serde(rename = "name", default)]
+    names: Vec<Named>,
     #[serde(rename = "profile", default)]
     profiles: Vec<Profile>,
+}
+
+/// What you call a screen, e.g. "Left".
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Named {
+    #[serde(flatten)]
+    pub monitor: Monitor,
+    pub socket: String,
+    pub called: String,
+}
+
+/// Everything in `displays.toml`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct File {
+    /// React to screens being plugged in and out.
+    pub automatic: bool,
+    pub names: Vec<Named>,
+    pub profiles: Vec<Profile>,
+}
+
+impl File {
+    /// What this screen is called: the given name, else the monitor's.
+    pub fn name_of(&self, s: &Screen) -> String {
+        self.names
+            .iter()
+            .find(|n| n.socket == s.socket && n.monitor.same(&s.monitor))
+            .map(|n| n.called.clone())
+            .unwrap_or_else(|| s.monitor.label())
+    }
+
+    /// Name a screen; an empty name takes it back.
+    pub fn set_name(&mut self, s: &Screen, called: &str) {
+        self.names.retain(|n| !(n.socket == s.socket && n.monitor.same(&s.monitor)));
+        if !called.trim().is_empty() {
+            self.names.push(Named {
+                monitor: s.monitor.clone(),
+                socket: s.socket.clone(),
+                called: called.trim().to_owned(),
+            });
+        }
+    }
+
+    /// Add the profile, or replace the one of that name.
+    pub fn put(&mut self, p: Profile) {
+        match self.profiles.iter_mut().find(|q| q.name == p.name) {
+            Some(q) => *q = p,
+            None => self.profiles.push(p),
+        }
+    }
+}
+
+/// Seconds since 1970.
+pub fn now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or_default()
 }
 
 pub fn path() -> PathBuf {
     crate::config::path().with_file_name("displays.toml")
 }
 
-fn parse(text: &str) -> Result<Vec<Profile>, String> {
-    let f: File = toml::from_str(text).map_err(|e| e.to_string())?;
+fn parse(text: &str) -> Result<File, String> {
+    let f: Raw = toml::from_str(text).map_err(|e| e.to_string())?;
     if f.version > VERSION {
         return Err(format!("written by a newer papershell (version {})", f.version));
     }
-    Ok(f.profiles)
+    Ok(File { automatic: f.automatic, names: f.names, profiles: f.profiles })
 }
 
-fn render(profiles: &[Profile]) -> Result<String, String> {
-    let f = File { version: VERSION, profiles: profiles.to_vec() };
-    let body = toml::to_string(&f).map_err(|e| e.to_string())?;
-    Ok(format!(
-        "# Screen profiles, written by papershell. Change them in papershell settings.\n\n{body}"
-    ))
+fn render(f: &File) -> Result<String, String> {
+    let raw =
+        Raw { version: VERSION, automatic: f.automatic, names: f.names.clone(), profiles: f.profiles.clone() };
+    let body = toml::to_string(&raw).map_err(|e| e.to_string())?;
+    Ok(format!("# Screen profiles, written by papershell. Change them in papershell settings.\n\n{body}"))
 }
 
-/// The saved profiles; none if there's no file yet. A file that doesn't parse
-/// is an error, so it's never mistaken for empty and overwritten.
-pub fn load() -> Result<Vec<Profile>, String> {
+/// The saved file; empty if there's none yet. One that doesn't parse is an
+/// error, so it's never mistaken for empty and overwritten.
+pub fn load() -> Result<File, String> {
     match std::fs::read_to_string(path()) {
         Ok(t) => parse(&t).map_err(|e| format!("{}: {e}", path().display())),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(File::default()),
         Err(e) => Err(format!("{}: {e}", path().display())),
     }
 }
 
-/// Only the shell program calls this.
-pub fn save(profiles: &[Profile]) -> Result<(), String> {
-    let text = render(profiles)?;
+/// Only the shell program calls this (see [`super::pending::lock`]).
+pub fn save(f: &File) -> Result<(), String> {
+    let text = render(f)?;
     parse(&text)?;
     if let Some(dir) = path().parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
@@ -302,11 +364,12 @@ mod tests {
         p.name = "Schreibtisch „A“ + \"B\"".into();
         p.screens[1].rotation = Rotation::Left;
         p.screens[1].hz = 59.94;
-        let text = render(&[p.clone()]).unwrap();
-        assert_eq!(parse(&text).unwrap(), vec![p]);
+        let mut f = File { automatic: true, names: vec![], profiles: vec![p] };
+        f.set_name(&desk().screens[1], "  Links  ");
+        assert_eq!(parse(&render(&f).unwrap()).unwrap(), f);
         assert!(parse("version = 99").is_err());
         assert!(parse("[[profile").is_err());
-        assert_eq!(parse(&render(&[]).unwrap()).unwrap(), vec![]);
+        assert_eq!(parse(&render(&File::default()).unwrap()).unwrap(), File::default());
     }
 
     #[test]
@@ -314,7 +377,7 @@ mod tests {
         for m in [Mode::new(1, 1, 59.94), Mode::new(1, 1, 143.998), Mode::new(1, 1, 119.879)] {
             let mut p = desk_profile();
             p.screens[0].hz = m.hz();
-            let back = parse(&render(&[p]).unwrap()).unwrap();
+            let back = parse(&render(&File { profiles: vec![p], ..File::default() }).unwrap()).unwrap().profiles;
             assert_eq!(back[0].screens[0].mode().mhz, m.mhz);
         }
     }
@@ -327,5 +390,18 @@ mod tests {
         p.name = "2 × HKC 27E6QC".into();
         assert_eq!(default_name(&s, &[p]), "2 × HKC 27E6QC (2)");
         assert_eq!(default_name(&[s[0].clone(), other("H", "h", 800, 600)], &[]), "HKC 27E6QC + DEL P2419H");
+    }
+
+    #[test]
+    fn screens_can_be_named() {
+        let mut f = File::default();
+        let d = desk().screens;
+        assert_eq!(f.name_of(&d[0]), "HKC 27E6QC");
+        f.set_name(&d[0], "Right");
+        f.set_name(&d[1], "Left");
+        assert_eq!((f.name_of(&d[0]), f.name_of(&d[1])), ("Right".into(), "Left".into()));
+        f.set_name(&d[0], " ");
+        assert_eq!(f.name_of(&d[0]), "HKC 27E6QC");
+        assert_eq!(f.names.len(), 1);
     }
 }

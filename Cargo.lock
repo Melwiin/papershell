@@ -513,6 +513,7 @@ dependencies = [
  "papershell-core",
  "serde",
  "serde_json",
+ "toml",
  "x11rb",
 ]
 
@@ -534,6 +535,7 @@ version = "0.1.0"
 dependencies = [
  "gtk4",
  "papershell-core",
+ "serde_json",
 ]
 
 [[package]]

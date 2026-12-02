@@ -7,3 +7,6 @@ edition.workspace = true
 [dependencies]
 papershell-core.workspace = true
 gtk.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

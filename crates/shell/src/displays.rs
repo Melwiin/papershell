@@ -1,15 +1,26 @@
-//! `papershell displays …` — look at the screens and what papershell would do
-//! about them. Nothing here changes a screen.
+//! `papershell displays …` — everything about screens that needs no window.
+//! Runs in its own process, so it works without the shell (at login, as a
+//! rescue, and for the watchdog that takes changes back).
 
 use papershell_core::displays::layout::{Plan, differences, plan, xrandr_args};
-use papershell_core::displays::profiles::{self, Fit, Profile};
-use papershell_core::displays::{Mode, Monitor, Screen, Setup, hz, randr};
+use std::io::Read as _;
+
+use papershell_core::displays::pending::{self, Begun};
+use papershell_core::displays::profiles::{self, Fit, Profile, now};
+use papershell_core::displays::{Mode, Monitor, Screen, Setup, hz, server};
 
 const USAGE: &str = "\
 usage: papershell displays                 what's connected
        papershell displays profiles        saved profiles
        papershell displays plan [WHAT IF]  what papershell would do (only prints it)
        papershell displays save [NAME]     save the current layout as a profile
+       papershell displays use NAME        try a profile (reverts after 15 s unless kept)
+       papershell displays keep | revert   answer that
+       papershell displays apply           the profile that fits, right away (for login)
+       papershell displays identify        show a number on every screen
+       papershell displays rename OLD NEW | delete NAME
+       papershell displays name SCREEN [NAME]
+       papershell displays automatic [on|off]
 
 what if:  --without SCREEN        as if it were unplugged
           --add NAME=1920x1080@60 as if a new one were plugged in
@@ -25,6 +36,23 @@ pub fn run(args: &[String]) -> u8 {
         ["plan", what_if @ ..] => show_plan(what_if),
         ["save"] => save(None),
         ["save", name] if !name.starts_with('-') => save(Some(name)),
+        ["use", name] => use_profile(name),
+        ["try"] => try_stdin(),
+        ["keep"] => pending::keep(),
+        ["revert"] => pending::revert(),
+        ["watchdog", id] => id.parse().map_err(|_| "bad id".to_owned()).and_then(pending::watchdog),
+        ["apply"] => apply(),
+        ["rename", old, new] => rename(old, new),
+        ["delete", name] => delete(name),
+        ["name", screen] => name_screen(screen, ""),
+        ["name", screen, name] => name_screen(screen, name),
+        ["automatic"] => {
+            profiles::load().map(|f| println!("{}", if f.automatic { "on" } else { "off" }))
+        }
+        ["automatic", v @ ("on" | "off")] => change(|f| {
+            f.automatic = *v == "on";
+            Ok(())
+        }),
         _ => Err(USAGE.trim_end().to_owned()),
     };
     match result {
@@ -37,7 +65,7 @@ pub fn run(args: &[String]) -> u8 {
 }
 
 fn read() -> Result<Setup, String> {
-    randr::read().map_err(|e| format!("reading the screens: {e}"))
+    server::read()
 }
 
 fn status() -> Result<(), String> {
@@ -73,7 +101,7 @@ fn status() -> Result<(), String> {
 }
 
 fn list() -> Result<(), String> {
-    let all = profiles::load()?;
+    let all = profiles::load()?.profiles;
     let setup = read()?;
     let chosen = profiles::choose(&all, &setup.screens).map(|(p, _)| p.name.clone());
     if all.is_empty() {
@@ -145,7 +173,7 @@ fn show_plan(what_if: &[&str]) -> Result<(), String> {
         let names: Vec<&str> = setup.screens.iter().map(|s| s.connector.as_str()).collect();
         println!("Imagining: {}\n", if names.is_empty() { "nothing connected".into() } else { names.join(", ") });
     }
-    let Some(p) = plan(&setup, &profiles::load()?) else {
+    let Some(p) = plan(&setup, &profiles::load()?.profiles) else {
         println!("No usable screen: papershell would leave everything alone.");
         return Ok(());
     };
@@ -200,34 +228,123 @@ fn save(name: Option<&str>) -> Result<(), String> {
     if setup.screens.iter().all(|s| s.active.is_none()) {
         return Err("no screen is on".into());
     }
-    let mut all = profiles::load()?;
+    let _lock = pending::lock()?;
+    let mut file = profiles::load()?;
+    let all = &file.profiles;
     let name = match name.map(str::trim) {
         Some("") => return Err("a profile needs a name".into()),
         Some(n) => n.to_owned(),
-        None => profiles::default_name(&setup.screens, &all),
+        None => profiles::default_name(&setup.screens, all),
     };
+    // Same name, other monitors: that's a different profile.
+    if all.iter().any(|p| p.name == name && p.matches(&setup.screens).is_none()) {
+        return Err(format!("“{name}” is for other monitors; choose another name"));
+    }
     let mut new = Profile::from_setup(&name, &setup);
-    new.last_used = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or_default();
-    let verb = match all.iter_mut().find(|p| p.name == name) {
-        // Same name, other monitors: that's a different profile.
-        Some(p) if p.matches(&setup.screens).is_none() => {
-            return Err(format!("“{name}” is for other monitors; choose another name"));
-        }
-        Some(p) => {
-            *p = new;
-            "Updated"
-        }
-        None => {
-            all.push(new);
-            "Saved"
-        }
-    };
-    profiles::save(&all)?;
-    println!("{verb} “{name}” in {}", profiles::path().display());
+    new.last_used = now();
+    file.put(new);
+    profiles::save(&file)?;
+    println!("Saved “{name}” in {}", profiles::path().display());
     Ok(())
+}
+
+// ───────────────────────────── Changing things ─────────────────────────────
+
+/// Change `displays.toml`, one process at a time.
+fn change(f: impl FnOnce(&mut profiles::File) -> Result<(), String>) -> Result<(), String> {
+    let _lock = pending::lock()?;
+    let mut file = profiles::load()?;
+    f(&mut file)?;
+    profiles::save(&file)
+}
+
+/// Try a layout, and make sure it's taken back if nobody keeps it.
+fn attempt(candidate: Profile) -> Result<(), String> {
+    match pending::begin(candidate)? {
+        Begun::Same => println!("Nothing to change; saved."),
+        Begun::Waiting(id) => {
+            // A process of its own: it survives whoever started this.
+            let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+            let started = std::process::Command::new("setsid")
+                .arg("-f")
+                .arg(exe)
+                .args(["displays", "watchdog", &id.to_string()])
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .status();
+            if !started.is_ok_and(|s| s.success()) {
+                pending::revert()?;
+                return Err("Couldn't start the watchdog, so nothing was changed.".into());
+            }
+            println!("Reverting in {} seconds unless you run: papershell displays keep", pending::SECONDS);
+        }
+    }
+    Ok(())
+}
+
+fn use_profile(name: &str) -> Result<(), String> {
+    let file = profiles::load()?;
+    attempt(file.profiles.into_iter().find(|p| p.name == name).ok_or(format!("no profile called “{name}”"))?)
+}
+
+/// A profile (TOML) from the settings app.
+fn try_stdin() -> Result<(), String> {
+    let mut text = String::new();
+    std::io::stdin().read_to_string(&mut text).map_err(|e| e.to_string())?;
+    attempt(toml::from_str(&text).map_err(|e| e.to_string())?)
+}
+
+/// For login: no window to ask in yet, and the layout is one that was kept
+/// before (or the automatic one).
+fn apply() -> Result<(), String> {
+    let _lock = pending::lock()?;
+    let setup = read()?;
+    // A damaged file must not mean 60 Hz and everything on top of each other:
+    // use the automatic layout, and leave the file for its owner to fix.
+    let loaded = profiles::load();
+    let mut file = loaded.clone().unwrap_or_default();
+    let Some(p) = plan(&setup, &file.profiles) else { return Ok(()) };
+    if let Some(e) = p.problems.errors.first() {
+        return Err(e.clone());
+    }
+    server::execute(&setup, &p.targets)?;
+    loaded?;
+    let mut profile = p.profile;
+    profile.last_used = now();
+    file.put(profile);
+    profiles::save(&file)
+}
+
+fn rename(old: &str, new: &str) -> Result<(), String> {
+    let new = new.trim();
+    if new.is_empty() {
+        return Err("A profile needs a name.".into());
+    }
+    change(|f| {
+        if new != old && f.profiles.iter().any(|p| p.name == new) {
+            return Err(format!("There's already a profile called “{new}”."));
+        }
+        let p = f.profiles.iter_mut().find(|p| p.name == old).ok_or(format!("no profile called “{old}”"))?;
+        p.name = new.to_owned();
+        Ok(())
+    })
+}
+
+fn delete(name: &str) -> Result<(), String> {
+    change(|f| {
+        let n = f.profiles.len();
+        f.profiles.retain(|p| p.name != name);
+        if f.profiles.len() == n { Err(format!("no profile called “{name}”")) } else { Ok(()) }
+    })
+}
+
+fn name_screen(screen: &str, name: &str) -> Result<(), String> {
+    let setup = read()?;
+    let s = &setup.screens[find(&setup, screen)?];
+    change(|f| {
+        f.set_name(s, name);
+        Ok(())
+    })
 }
 
 #[cfg(test)]

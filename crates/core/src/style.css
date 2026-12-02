@@ -551,3 +551,23 @@ scale:hover slider {
   padding: 12px 24px 20px 24px;
 }
 .auth-foot button:disabled { opacity: 0.4; }
+
+/* ── Displays: keep these changes?, Identify ─────────────────────── */
+.disp-card {
+  background-color: {{bg}};
+  border: 1px solid {{text}};
+  padding: 22px 24px 20px 24px;
+}
+.disp-title { color: {{text}}; font-size: 22px; }
+.disp-text { color: {{muted}}; font-size: 13px; }
+.disp-cell { min-height: 8px; }
+.disp-card .btn-outline, .disp-card .btn-solid { padding: 9px 20px; }
+.disp-card button:focus-visible { outline: 1px solid {{text}}; outline-offset: 2px; }
+.btn-label { font-size: 10px; }
+.ident {
+  background-color: {{bg}};
+  border: 1px solid {{text}};
+  padding: 30px 60px 34px 60px;
+}
+.ident-number { color: {{text}}; font-family: "Noto Sans CJK JP", sans-serif; font-size: 150px; }
+.ident-name { color: {{muted}}; font-size: 20px; }

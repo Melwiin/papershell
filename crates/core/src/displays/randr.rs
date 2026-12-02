@@ -53,10 +53,20 @@ pub fn read() -> Res<Setup> {
     };
     let number = |d: &[u8]| d.first_chunk::<4>().map(|b| u32::from_ne_bytes(*b));
 
-    let (mut screens, mut stale) = (Vec::new(), Vec::new());
+    let (mut screens, mut stale, mut sockets) = (Vec::new(), Vec::new(), Vec::new());
     for &out in &res.outputs {
         let info = conn.randr_get_output_info(out, res.config_timestamp)?.reply()?;
         let connector = String::from_utf8_lossy(&info.name).into_owned();
+        // NVIDIA calls one socket DP-0 or DP-1 depending on the signal; type and
+        // number stay the same. Drivers without them: the name has to do.
+        let kind = number(&prop(out, a_type))
+            .and_then(|a| conn.get_atom_name(a).ok()?.reply().ok())
+            .map(|r| String::from_utf8_lossy(&r.name).to_lowercase());
+        let socket = match (kind, number(&prop(out, a_number))) {
+            (Some(k), Some(n)) => format!("{k}-{n}"),
+            _ => connector.clone(),
+        };
+        sockets.push((connector.clone(), socket.clone()));
         if info.connection != randr::Connection::CONNECTED {
             if info.crtc != 0 {
                 stale.push(connector);
@@ -92,21 +102,13 @@ pub fn read() -> Res<Setup> {
                 })
             }
         };
-        // NVIDIA calls one socket DP-0 or DP-1 depending on the signal; type and
-        // number stay the same. Drivers without them: the name has to do.
-        let kind = number(&prop(out, a_type))
-            .and_then(|a| conn.get_atom_name(a).ok()?.reply().ok())
-            .map(|r| String::from_utf8_lossy(&r.name).to_lowercase());
-        let socket = match (kind, number(&prop(out, a_number))) {
-            (Some(k), Some(n)) => format!("{k}-{n}"),
-            _ => connector.clone(),
-        };
         let monitor = edid::parse(&prop(out, a_edid)).unwrap_or_else(Monitor::default);
         screens.push(Screen { connector, socket, monitor, modes, native, primary: out == primary, active });
     }
     Ok(Setup {
         screens,
         stale,
+        sockets,
         max_active: res.crtcs.len(),
         max_size: (range.max_width.into(), range.max_height.into()),
     })

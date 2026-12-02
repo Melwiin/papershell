@@ -33,6 +33,12 @@ pub struct App {
     /// Wallpaper page: which theme and monitor are being edited.
     pub wallpaper_theme: Cell<Option<theme::Theme>>,
     pub wallpaper_monitor: RefCell<Option<String>>,
+    /// The Displays page's draft.
+    pub displays: Rc<pages::displays::Model>,
+    /// Below the page: unsaved changes, or "keep these changes?".
+    bar: gtk::Box,
+    /// What the bar shows, so it's only rebuilt when that changes.
+    bar_shows: RefCell<String>,
     watchers: RefCell<Vec<gio::FileMonitor>>,
 }
 
@@ -121,6 +127,10 @@ impl App {
         let main = gtk::Box::new(gtk::Orientation::Vertical, 0);
         main.append(&banner);
         main.append(&scroller);
+        let bar = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+        bar.add_css_class("set-bar");
+        bar.set_visible(false);
+        main.append(&bar);
         let root = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         root.append(&side);
         root.append(&main);
@@ -140,6 +150,9 @@ impl App {
             status_dot,
             wallpaper_theme: Cell::new(None),
             wallpaper_monitor: RefCell::default(),
+            displays: pages::displays::Model::new(),
+            bar,
+            bar_shows: RefCell::default(),
             watchers: RefCell::default(),
         });
 
@@ -169,7 +182,7 @@ impl App {
             app.nav.borrow_mut().push((p, b));
         }
 
-        // Ctrl+1…6 switch pages.
+        // Ctrl+1…7 switch pages.
         let keys = gtk::EventControllerKey::new();
         keys.set_propagation_phase(gtk::PropagationPhase::Capture);
         let weak = Rc::downgrade(&app);
@@ -187,6 +200,7 @@ impl App {
 
         app.apply_css();
         app.watch_files();
+        pages::displays::watch(&app);
         app.set_running(false);
         app
     }
@@ -232,7 +246,7 @@ impl App {
                 }));
             }
         }
-        *self.watchers.borrow_mut() = w;
+        self.watchers.borrow_mut().extend(w);
     }
 
     fn set_running(&self, running: bool) {
@@ -246,6 +260,9 @@ impl App {
     }
 
     pub fn go(self: &Rc<Self>, p: Page) {
+        if p != self.page.get() {
+            self.displays.refresh();
+        }
         self.page.set(p);
         for (q, b) in self.nav.borrow().iter() {
             if *q == p {
@@ -293,6 +310,29 @@ impl App {
             }
         }
         self.scroller.set_child(Some(&widgets::clamp(&body, PAGE_WIDTH)));
+    }
+
+    /// Keep a file monitor alive for as long as the window.
+    pub fn add_watch(&self, w: Option<gio::FileMonitor>) {
+        self.watchers.borrow_mut().extend(w);
+    }
+
+    pub fn page(&self) -> Page {
+        self.page.get()
+    }
+
+    /// Fill the bar below the page (nothing: hide it). `key` says what it's
+    /// showing; the same key again leaves it alone.
+    pub fn set_bar(&self, key: &str, fill: impl FnOnce(&gtk::Box)) {
+        if *self.bar_shows.borrow() == key {
+            return;
+        }
+        *self.bar_shows.borrow_mut() = key.to_owned();
+        while let Some(c) = self.bar.first_child() {
+            self.bar.remove(&c);
+        }
+        self.bar.set_visible(!key.is_empty());
+        fill(&self.bar);
     }
 
     /// Save settings; problems show in the banner.

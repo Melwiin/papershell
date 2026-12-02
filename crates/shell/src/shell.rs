@@ -38,6 +38,8 @@ pub struct Shell {
     dashboard: Rc<crate::dashboard::Dashboard>,
     /// Polkit authentication agent (password prompts for admin actions).
     polkit: RefCell<Option<Rc<crate::polkit::Agent>>>,
+    /// "Keep these changes?" while a screen layout is being tried.
+    _confirm: Rc<crate::display_cards::Confirm>,
     /// Monitor the picker was opened on.
     picker_monitor: RefCell<String>,
     /// We are the XSETTINGS manager (live GTK theme/cursor for other apps).
@@ -164,6 +166,7 @@ impl Shell {
                 launcher,
                 dashboard: crate::dashboard::Dashboard::new(app, State::load().theme),
                 polkit: RefCell::default(),
+                _confirm: crate::display_cards::Confirm::start(app),
                 picker_monitor: RefCell::default(),
                 watchers: RefCell::default(),
             }

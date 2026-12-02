@@ -4,6 +4,7 @@
 mod about;
 mod appearance;
 mod audio;
+pub mod displays;
 mod launcher;
 mod power;
 mod workspaces;
@@ -19,6 +20,7 @@ use crate::widgets;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Page {
     Appearance,
+    Displays,
     Workspaces,
     Launcher,
     Audio,
@@ -27,8 +29,8 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [Page; 6] =
-        [Page::Appearance, Page::Workspaces, Page::Launcher, Page::Audio, Page::Power, Page::About];
+    pub const ALL: [Page; 7] =
+        [Page::Appearance, Page::Displays, Page::Workspaces, Page::Launcher, Page::Audio, Page::Power, Page::About];
 
     pub fn parse(s: &str) -> Option<Page> {
         Page::ALL.into_iter().find(|p| p.title().eq_ignore_ascii_case(s))
@@ -37,6 +39,7 @@ impl Page {
     pub fn title(self) -> &'static str {
         match self {
             Page::Appearance => "Appearance",
+            Page::Displays => "Displays",
             Page::Workspaces => "Workspaces",
             Page::Launcher => "Launcher",
             Page::Audio => "Audio",
@@ -47,6 +50,7 @@ impl Page {
     pub fn about(self) -> &'static str {
         match self {
             Page::Appearance => "Theme and wallpapers for the whole desktop.",
+            Page::Displays => "How your screens are arranged and used.",
             Page::Workspaces => "How many there are, what they're called and how they're numbered.",
             Page::Launcher => "Web shortcuts and file search.",
             Page::Audio => "How the volume control in the bar behaves.",
@@ -57,6 +61,7 @@ impl Page {
     pub fn glyph(self) -> &'static str {
         match self {
             Page::Appearance => "\u{f042}",
+            Page::Displays => "\u{f108}",
             Page::Workspaces => "\u{f24d}",
             Page::Launcher => "\u{f002}",
             Page::Audio => "\u{f028}",
@@ -69,6 +74,7 @@ impl Page {
 pub fn build(app: &Rc<App>, p: Page) -> Vec<gtk::Box> {
     match p {
         Page::Appearance => appearance::build(app),
+        Page::Displays => displays::build(app),
         Page::Workspaces => workspaces::build(app),
         Page::Launcher => launcher::build(app),
         Page::Audio => audio::build(app),

@@ -24,6 +24,7 @@ mod audio;
 mod bar;
 mod bspwm;
 mod dashboard;
+mod display_cards;
 mod displays;
 mod launcher;
 mod panel;
@@ -56,9 +57,10 @@ fn main() -> glib::ExitCode {
         return glib::ExitCode::SUCCESS;
     }
 
-    // Reads the screens only; needs no running shell (nor GTK).
+    // Needs no running shell (nor GTK) — except for windows to identify screens.
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.first().map(String::as_str) == Some("displays") {
+    let word = |i: usize| args.get(i).map(String::as_str);
+    if word(0) == Some("displays") && word(1) != Some("identify") {
         return glib::ExitCode::from(displays::run(&args[1..]));
     }
 
@@ -204,6 +206,14 @@ fn main() -> glib::ExitCode {
                         glib::ExitCode::FAILURE
                     }
                 }
+            }
+            ["displays", "identify"] => {
+                if shell.borrow().is_none() {
+                    cmd.printerr_literal("papershell is not running\n");
+                    return glib::ExitCode::FAILURE;
+                }
+                display_cards::identify(app);
+                glib::ExitCode::SUCCESS
             }
             ["settings", page @ ..] if page.len() <= 1 => {
                 util::open_settings(page.first().copied());

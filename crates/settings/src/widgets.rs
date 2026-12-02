@@ -307,6 +307,59 @@ mod clamp {
     }
 }
 
+/// One of many choices, in a list that opens on click.
+pub fn select(options: &[(String, String)], selected: &str, on_pick: impl Fn(&str) + 'static) -> gtk::MenuButton {
+    let b = gtk::MenuButton::new();
+    b.add_css_class("select");
+    b.set_cursor_from_name(Some("pointer"));
+    let face = gtk::Box::new(gtk::Orientation::Horizontal, 16);
+    let shown = options.iter().find(|(v, _)| v == selected).map_or("", |(_, l)| l.as_str());
+    let l = gtk::Label::new(Some(shown));
+    l.set_xalign(0.0);
+    l.set_hexpand(true);
+    face.append(&l);
+    let arrow = gtk::Label::new(Some("\u{f107}"));
+    arrow.add_css_class("icon");
+    face.append(&arrow);
+    b.set_child(Some(&face));
+
+    let list = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    let pop = gtk::Popover::new();
+    pop.add_css_class("set-pop");
+    pop.set_has_arrow(false);
+    pop.set_halign(gtk::Align::End);
+    let on_pick = Rc::new(on_pick);
+    for (value, label) in options {
+        let o = gtk::Button::new();
+        o.add_css_class("set-option");
+        o.set_cursor_from_name(Some("pointer"));
+        if value == selected {
+            o.add_css_class("selected");
+        }
+        let l = gtk::Label::new(Some(label));
+        l.set_xalign(0.0);
+        o.set_child(Some(&l));
+        let (pop, value, on_pick) = (pop.downgrade(), value.clone(), on_pick.clone());
+        o.connect_clicked(move |_| {
+            if let Some(p) = pop.upgrade() {
+                p.popdown();
+            }
+            on_pick(&value);
+        });
+        list.append(&o);
+    }
+    let scroll = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .propagate_natural_height(true)
+        .propagate_natural_width(true)
+        .max_content_height(340)
+        .child(&list)
+        .build();
+    pop.set_child(Some(&scroll));
+    b.set_popover(Some(&pop));
+    b
+}
+
 /// Run `f` once the current event is done (so a widget isn't destroyed inside
 /// its own signal handler).
 pub fn later(f: impl FnOnce() + 'static) {

@@ -93,6 +93,34 @@
 .chip .icon-btn { border: none; min-width: 24px; min-height: 24px; }
 .chip .icon-btn .icon { font-size: 10px; }
 
+/* ── Displays ────────────────────────────────────────────────────── */
+.set-canvas { background-color: {{bg}}; }
+.set-canvas:focus-visible { outline: 1px solid {{line}}; outline-offset: -3px; }
+.set-segmented-cjk .label-mono { font-family: "JetBrains Mono", "JetBrainsMono Nerd Font", "Noto Sans CJK JP", monospace; }
+.set-segmented:disabled .seg { opacity: 0.45; }
+.select > button {
+  border: 1px solid {{line}};
+  padding: 7px 12px;
+  color: {{text}};
+  min-width: 150px;
+}
+.select > button:hover { border-color: {{text}}; }
+.select:disabled > button { color: {{muted}}; }
+.select .icon { font-size: 11px; color: {{muted}}; }
+popover.set-pop > contents {
+  background-color: {{bg}};
+  border: 1px solid {{text}};
+  color: {{text}};
+  font-family: "Inter", sans-serif;
+  font-size: 13px;
+}
+.set-option { padding: 8px 28px 8px 14px; color: {{text}}; min-width: 150px; }
+.set-option:hover, .set-option:focus-visible { background-color: {{surface}}; }
+.set-option.selected { background-color: {{surface}}; box-shadow: inset 2px 0 0 {{text}}; }
+.status-dot.none { background-color: transparent; }
+.set-bar { padding: 14px 36px; border-top: 1px solid {{text}}; background-color: {{bg}}; }
+.settings button:disabled { opacity: 0.4; }
+
 /* ── Workspaces ──────────────────────────────────────────────────── */
 .set-mon { color: {{muted}}; min-width: 64px; }
 .set-ws { color: {{text}}; font-family: "Noto Sans CJK JP", "Inter", sans-serif; font-size: 16px; }

@@ -1,6 +1,7 @@
 //! Clicks through the real pages against a throwaway config:
 //!
-//!   d=$(mktemp -d); XDG_CONFIG_HOME=$d XDG_STATE_HOME=$d cargo test -p papershell-settings -- --ignored
+//!   d=$(mktemp -d); XDG_CONFIG_HOME=$d XDG_STATE_HOME=$d PAPERSHELL_SCREENS=$d/screens.json \
+//!     cargo test -p papershell-settings -- --ignored
 //!
 //! Refuses to run without those, so it can't touch your settings.
 
@@ -8,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use gtk::{gio, glib, prelude::*};
 use papershell_core::config::{self, Config};
+use papershell_core::displays::{Active, Mode, Monitor, Rotation, Screen, Setup, profiles, server};
 
 use crate::app::App;
 use crate::pages::Page;
@@ -64,6 +66,116 @@ fn settle() {
     }
 }
 
+// ───────────────────────────── Simulated screens ─────────────────────────────
+
+/// Two identical 2560×1440 screens, the main one on the right.
+fn simulate_screens() {
+    let m = |w, h, hz| Mode::new(w, h, hz);
+    let modes = vec![m(2560, 1440, 60.0), m(2560, 1440, 144.0), m(1920, 1080, 60.0), m(1920, 1080, 120.0)];
+    let screen = |connector: &str, socket: &str, x, primary| Screen {
+        connector: connector.into(),
+        socket: socket.into(),
+        monitor: Monitor { vendor: "HKC".into(), product: 1, serial: "1".into(), name: "27E6QC".into() },
+        modes: modes.clone(),
+        native: Some((2560, 1440)),
+        primary,
+        active: Some(Active { mode: modes[1], x, y: 0, rotation: Default::default(), scaled: false }),
+    };
+    let setup = Setup {
+        screens: vec![screen("DP-0", "a", 2560, true), screen("DP-2", "b", 0, false)],
+        stale: vec![],
+        sockets: vec![],
+        max_active: 4,
+        max_size: (32767, 32767),
+    };
+    let path = server::simulated().unwrap();
+    std::fs::write(path, serde_json::to_string(&setup).unwrap()).unwrap();
+}
+
+fn screens() -> Vec<Screen> {
+    server::read().unwrap().screens
+}
+
+fn wait_for(what: &str, f: impl Fn() -> bool) {
+    let end = Instant::now() + Duration::from_secs(5);
+    while !f() {
+        assert!(Instant::now() < end, "timed out: {what}");
+        settle();
+    }
+    settle();
+}
+
+fn displays(app: &std::rc::Rc<App>) {
+    app.go(Page::Displays);
+    settle();
+    let bar = || texts(&app.window);
+    assert!(!bar().contains("APPLY"), "nothing to apply yet");
+
+    // Only the right one: a draft, nothing happens yet.
+    click(&row(app, "Use them to"), "ONLY 一");
+    assert!(bar().contains("Not applied yet"));
+    assert!(screens()[1].active.is_some());
+    click(&app.window, "DISCARD");
+    assert!(!bar().contains("APPLY"));
+
+    // Apply, then let it go back.
+    click(&row(app, "Use them to"), "ONLY 一");
+    click(&app.window, "APPLY");
+    wait_for("the try", || bar().contains("Keep these changes?"));
+    assert_eq!(screens()[1].active, None);
+    assert_eq!(screens()[0].active.unwrap().x, 0);
+    click(&app.window, "REVERT");
+    wait_for("the revert", || !bar().contains("Keep these changes?"));
+    assert_eq!((screens()[0].active.unwrap().x, screens()[1].active.unwrap().x), (2560, 0));
+
+    // Resolution, rate and rotation of the left one; then keep it.
+    click(&row(app, "Screen"), "二");
+    click(&row(app, "Resolution"), "1920 × 1080");
+    click(&row(app, "Refresh rate"), "60 Hz");
+    click(&row(app, "Rotation"), "LEFT");
+    click(&row(app, "Main screen"), "MAKE MAIN");
+    click(&app.window, "APPLY");
+    wait_for("the try", || bar().contains("Keep these changes?"));
+    click(&app.window, "KEEP");
+    wait_for("keeping", || !bar().contains("Keep these changes?"));
+    let s = screens();
+    let left = s[1].active.unwrap();
+    assert_eq!((left.mode, left.rotation, left.x), (Mode::new(1920, 1080, 60.0), Rotation::Left, 0));
+    assert_eq!(s[0].active.unwrap().x, 1080, "the neighbour moved up");
+    assert!(s[1].primary && !s[0].primary);
+    let f = profiles::load().unwrap();
+    assert_eq!(f.profiles.len(), 1);
+    assert!(texts(&app.window).contains("In use"));
+
+    // Duplicate, off, and the last screen can't go off.
+    click(&row(app, "Use them to"), "DUPLICATE");
+    assert!(!row(app, "Resolution").is_ancestor(&app.window) || texts(&row(app, "Resolution")).contains("share"));
+    click(&row(app, "Use them to"), "EXTEND");
+    click(&row(app, "Screen"), "一");
+    click(&row(app, "Use this screen"), "OFF");
+    click(&row(app, "Screen"), "二");
+    assert!(texts(&row(app, "Use this screen")).contains("stays on"));
+    click(&app.window, "DISCARD");
+
+    // Names and profiles.
+    let name = || find::<gtk::Entry>(&row(app, "Name"), |_| true)[0].clone();
+    click(&row(app, "Screen"), "一");
+    type_in(&name(), "Right");
+    wait_for("the name", || profiles::load().unwrap().names.len() == 1);
+    wait_for("the title", || texts(&app.window).contains("RIGHT"));
+    let add = || find::<gtk::Entry>(&row(app, "Save the current layout as a profile"), |_| true)[0].clone();
+    type_in(&add(), "Second");
+    wait_for("saving", || profiles::load().unwrap().profiles.len() == 2);
+    let old = profiles::load().unwrap().profiles[1].name.clone();
+    let field = find::<gtk::Entry>(&app.window, |e| e.text() == old);
+    type_in(&field[0], "Renamed");
+    wait_for("renaming", || profiles::load().unwrap().profiles.iter().any(|p| p.name == "Renamed"));
+    settle();
+    let del = find::<gtk::Button>(&app.window, |b| texts(b) == "\u{f00d}");
+    del[0].emit_clicked();
+    wait_for("deleting", || profiles::load().unwrap().profiles.len() == 1);
+}
+
 fn file() -> Config {
     config::load().expect("config parses")
 }
@@ -71,9 +183,10 @@ fn file() -> Config {
 #[test]
 #[ignore = "needs a display and XDG_CONFIG_HOME/XDG_STATE_HOME in a temp dir"]
 fn every_control_writes_its_setting() {
-    for v in ["XDG_CONFIG_HOME", "XDG_STATE_HOME"] {
+    for v in ["XDG_CONFIG_HOME", "XDG_STATE_HOME", "PAPERSHELL_SCREENS"] {
         assert!(std::env::var(v).is_ok_and(|d| d.starts_with("/tmp/")), "{v} must point into /tmp");
     }
+    simulate_screens();
     gtk::init().unwrap();
     let gapp = gtk::Application::builder().flags(gio::ApplicationFlags::NON_UNIQUE).build();
     gapp.register(gio::Cancellable::NONE).unwrap();
@@ -86,6 +199,8 @@ fn every_control_writes_its_setting() {
         settle();
         assert!(texts(&app.window).contains(p.about()), "{p:?}");
     }
+
+    displays(&app);
 
     // ── Audio ──
     app.go(Page::Audio);

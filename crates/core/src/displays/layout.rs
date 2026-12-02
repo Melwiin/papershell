@@ -90,6 +90,216 @@ pub fn tidy(targets: &mut [Target]) {
     to_origin(&mut on);
 }
 
+/// The screens as they are now.
+pub fn current(setup: &Setup) -> Vec<Target> {
+    setup
+        .screens
+        .iter()
+        .map(|s| Target {
+            spot: s.active.map(|a| Spot { mode: a.mode, x: a.x, y: a.y, rotation: a.rotation }),
+            main: s.primary && s.active.is_some(),
+        })
+        .collect()
+}
+
+/// A profile of `targets`. Screens that are off keep their best mode for later.
+pub fn to_profile(name: &str, setup: &Setup, targets: &[Target]) -> Profile {
+    let screens = setup
+        .screens
+        .iter()
+        .zip(targets)
+        .filter_map(|(s, t)| {
+            let mode = t.spot.map(|p| p.mode).or_else(|| s.best_mode())?;
+            let (x, y, rotation) = t.spot.map(|p| (p.x, p.y, p.rotation)).unwrap_or_default();
+            Some(Placed {
+                monitor: s.monitor.clone(),
+                socket: s.socket.clone(),
+                on: t.spot.is_some(),
+                main: t.main,
+                width: mode.width,
+                height: mode.height,
+                hz: mode.hz(),
+                x,
+                y,
+                rotation,
+            })
+        })
+        .collect();
+    Profile { name: name.to_owned(), last_used: 0, screens }
+}
+
+/// The four ways to use several screens, as in Win+P.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Use {
+    Extend,
+    Duplicate,
+    /// Only this one.
+    Only(usize),
+}
+
+/// What the layout amounts to; `None` with a single screen.
+pub fn in_use(setup: &Setup, targets: &[Target]) -> Option<Use> {
+    let on: Vec<usize> = (0..targets.len()).filter(|&i| targets[i].spot.is_some()).collect();
+    match on.as_slice() {
+        _ if setup.screens.len() < 2 => None,
+        [] => None,
+        [one] => Some(Use::Only(*one)),
+        [first, rest @ ..] => {
+            let a = targets[*first].spot?;
+            let dup = rest.iter().all(|&i| targets[i].spot.is_some_and(|b| a.duplicates(&b)));
+            Some(if dup { Use::Duplicate } else { Use::Extend })
+        }
+    }
+}
+
+/// `targets` changed to another use. Coming back to Extend puts screens where
+/// `home` (the last extended layout) had them.
+pub fn reuse(setup: &Setup, targets: &[Target], home: &[Target], to: Use) -> Vec<Target> {
+    let mut out = targets.to_vec();
+    let usable = |i: usize| setup.screens[i].best_mode();
+    match to {
+        Use::Only(i) => {
+            let Some(mode) = usable(i) else { return out };
+            let spot = out[i].spot.or(home.get(i).and_then(|t| t.spot));
+            let spot = spot.unwrap_or(Spot { mode, x: 0, y: 0, rotation: Rotation::Normal });
+            for t in &mut out {
+                *t = Target { spot: None, main: false };
+            }
+            out[i] = Target { spot: Some(spot), main: true };
+        }
+        Use::Duplicate => {
+            // The largest picture everyone can show, at each one's fastest rate.
+            let all: Vec<usize> = (0..out.len()).filter(|&i| usable(i).is_some()).collect();
+            let sizes = |i: usize| setup.screens[i].modes.iter().map(|m| (m.width, m.height)).collect::<Vec<_>>();
+            // Not larger than any panel's own resolution, if that's possible.
+            let fits = |(w, h): (u32, u32)| {
+                all.iter().all(|&i| usable(i).is_none_or(|b| w <= b.width && h <= b.height))
+            };
+            let common: Vec<(u32, u32)> = all
+                .first()
+                .map(|&i| sizes(i))
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|s| all.iter().all(|&i| sizes(i).contains(s)))
+                .collect();
+            let best = common
+                .iter()
+                .copied()
+                .filter(|s| fits(*s))
+                .max_by_key(|(w, h)| w * h)
+                .or_else(|| common.iter().copied().min_by_key(|(w, h)| w * h));
+            let Some((w, h)) = best else { return out };
+            for &i in &all {
+                let mode = setup.screens[i]
+                    .modes
+                    .iter()
+                    .copied()
+                    .filter(|m| (m.width, m.height) == (w, h))
+                    .max_by_key(|m| m.mhz);
+                if let Some(mode) = mode {
+                    out[i].spot = Some(Spot { mode, x: 0, y: 0, rotation: Rotation::Normal });
+                }
+            }
+        }
+        Use::Extend => {
+            for i in 0..out.len() {
+                let Some(mode) = usable(i) else { continue };
+                let at_home = home.get(i).and_then(|t| t.spot);
+                out[i].spot = Some(at_home.unwrap_or_else(|| {
+                    let x = out.iter().filter_map(|t| t.spot).map(|s| s.right()).max().unwrap_or(0);
+                    Spot { mode, x, y: 0, rotation: Rotation::Normal }
+                }));
+            }
+            // Still on top of each other: side by side.
+            let spots: Vec<Spot> = out.iter().filter_map(|t| t.spot).collect();
+            if spots.iter().enumerate().any(|(i, a)| spots[..i].iter().any(|b| a.overlaps(b))) {
+                let mut x = 0;
+                for t in &mut out {
+                    if let Some(s) = &mut t.spot {
+                        (s.x, s.y) = (x, 0);
+                        x = s.right();
+                    }
+                }
+            }
+            if home.iter().any(|t| t.main) {
+                for (t, h) in out.iter_mut().zip(home) {
+                    t.main = h.main;
+                }
+            }
+        }
+    }
+    fix_main(&mut out);
+    tidy(&mut out);
+    out
+}
+
+/// Exactly one main screen, and it's on.
+pub fn fix_main(targets: &mut [Target]) {
+    let keep = (0..targets.len()).find(|&i| targets[i].main && targets[i].spot.is_some());
+    let main = keep.or_else(|| (0..targets.len()).find(|&i| targets[i].spot.is_some()));
+    for (i, t) in targets.iter_mut().enumerate() {
+        t.main = Some(i) == main;
+    }
+}
+
+/// Where screen `i` ends up when it's dropped with its corner at `x`,`y`:
+/// against the nearest edge of another screen, never on top of one, with tops,
+/// bottoms or middles lined up when they nearly are.
+pub fn place(targets: &[Target], i: usize, x: i32, y: i32) -> Option<(i32, i32)> {
+    let me = Spot { x, y, ..targets[i].spot? };
+    let (w, h) = me.size();
+    let others: Vec<Spot> =
+        targets.iter().enumerate().filter(|(j, _)| *j != i).filter_map(|(_, t)| t.spot).collect();
+    if others.is_empty() {
+        return Some((0, 0));
+    }
+    // Line up when within this; keep at least this much shared edge.
+    let near = 160;
+    let share = |a: i32, b: i32| (a.min(b) / 4).max(1);
+    let line_up = |v: i32, at: [i32; 3]| {
+        at.into_iter().min_by_key(|a| (a - v).abs()).filter(|a| (a - v).abs() <= near).unwrap_or(v)
+    };
+    let mut best: Option<(i64, (i32, i32))> = None;
+    for o in &others {
+        let (ow, oh) = o.size();
+        let slide_y = line_up(y, [o.y, o.y + oh - h, o.y + (oh - h) / 2])
+            .clamp(o.y - h + share(h, oh), o.bottom() - share(h, oh));
+        let slide_x = line_up(x, [o.x, o.x + ow - w, o.x + (ow - w) / 2])
+            .clamp(o.x - w + share(w, ow), o.right() - share(w, ow));
+        for (cx, cy) in [(o.right(), slide_y), (o.x - w, slide_y), (slide_x, o.bottom()), (slide_x, o.y - h)] {
+            let there = Spot { x: cx, y: cy, ..me };
+            if others.iter().any(|o| there.overlaps(o)) {
+                continue;
+            }
+            let d = ((cx - x) as i64).pow(2) + ((cy - y) as i64).pow(2);
+            if best.is_none_or(|(b, _)| d < b) {
+                best = Some((d, (cx, cy)));
+            }
+        }
+    }
+    best.map(|(_, at)| at)
+}
+
+/// Change a screen's mode or rotation; its neighbours make room or close up.
+pub fn resize(targets: &mut [Target], i: usize, mode: Mode, rotation: Rotation) {
+    let Some(old) = targets[i].spot else { return };
+    let new = Spot { mode, rotation, ..old };
+    let ((ow, oh), (nw, nh)) = (old.size(), new.size());
+    let was_dup = targets.iter().enumerate().any(|(j, t)| j != i && t.spot.is_some_and(|s| s.duplicates(&old)));
+    if !was_dup {
+        for (j, t) in targets.iter_mut().enumerate() {
+            let Some(s) = t.spot.as_mut().filter(|_| j != i) else { continue };
+            if s.x >= old.right() {
+                s.x += nw - ow;
+            } else if s.y >= old.bottom() {
+                s.y += nh - oh;
+            }
+        }
+    }
+    targets[i].spot = Some(new);
+    tidy(targets);
+}
+
 /// Why this can't (`Err`-worthy) or shouldn't be shown.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Problems {
@@ -245,28 +455,7 @@ pub fn automatic(setup: &Setup, profiles: &[Profile]) -> Profile {
         t.main = Some(j) == main;
     }
 
-    let screens = setup
-        .screens
-        .iter()
-        .zip(&targets)
-        .filter_map(|(s, t)| {
-            let mode = t.spot.map(|p| p.mode).or_else(|| s.best_mode())?;
-            let (x, y, rotation) = t.spot.map(|p| (p.x, p.y, p.rotation)).unwrap_or_default();
-            Some(Placed {
-                monitor: s.monitor.clone(),
-                socket: s.socket.clone(),
-                on: t.spot.is_some(),
-                main: t.main,
-                width: mode.width,
-                height: mode.height,
-                hz: mode.hz(),
-                x,
-                y,
-                rotation,
-            })
-        })
-        .collect();
-    Profile { name: default_name(&setup.screens, profiles), last_used: 0, screens }
+    to_profile(&default_name(&setup.screens, profiles), setup, &targets)
 }
 
 /// What papershell would do about the connected screens.
@@ -644,5 +833,99 @@ mod tests {
                 assert_eq!(differences(&after, &again.targets), Vec::<String>::new(), "set {bits:04b}");
             }
         }
+    }
+
+    fn at(p: &[Target]) -> Vec<Option<(i32, i32)>> {
+        p.iter().map(|t| t.spot.map(|s| (s.x, s.y))).collect()
+    }
+
+    #[test]
+    fn only_duplicate_and_back_to_extend() {
+        let d = desk();
+        let home = current(&d);
+        assert_eq!(in_use(&d, &home), Some(Use::Extend));
+        for i in [0, 1] {
+            let only = reuse(&d, &home, &home, Use::Only(i));
+            assert_eq!(in_use(&d, &only), Some(Use::Only(i)));
+            assert_eq!(only[i].spot.unwrap().x, 0);
+            assert!(only[i].main && check(&d, &only).errors.is_empty());
+            assert_eq!(reuse(&d, &only, &home, Use::Extend), home);
+        }
+        let dup = reuse(&d, &home, &home, Use::Duplicate);
+        assert_eq!(in_use(&d, &dup), Some(Use::Duplicate));
+        assert_eq!(dup[0].spot.unwrap().mode, Mode::new(2560, 1440, 144.0));
+        assert!(check(&d, &dup).errors.is_empty());
+        assert_eq!(reuse(&d, &dup, &home, Use::Extend), home);
+        // Without a remembered layout: side by side.
+        let ext = reuse(&d, &dup, &dup, Use::Extend);
+        assert_eq!(in_use(&d, &ext), Some(Use::Extend));
+        assert!(check(&d, &ext).errors.is_empty());
+    }
+
+    #[test]
+    fn duplicating_unequal_screens_uses_a_common_size() {
+        let mut d = setup(vec![on(screen("A", "a", monitor("m")), 0, 0, true), on(other("B", "b", 1920, 1080), 2560, 0, false)]);
+        let dup = reuse(&d, &current(&d), &current(&d), Use::Duplicate);
+        assert_eq!(dup[0].spot.unwrap().mode, Mode::new(1920, 1080, 119.88));
+        assert_eq!(dup[1].spot.unwrap().mode, Mode::new(1920, 1080, 60.0));
+        assert!(check(&d, &dup).errors.is_empty());
+        // Nothing in common: left as it was.
+        d.screens[1].modes = vec![Mode::new(1234, 777, 60.0)];
+        let same = reuse(&d, &current(&d), &current(&d), Use::Duplicate);
+        assert_eq!(at(&same), at(&current(&d)));
+    }
+
+    #[test]
+    fn dropping_snaps_to_edges() {
+        let t = current(&desk()); // 0 is at 2560,0; 1 at 0,0
+        // Nearly beside, a bit too low and too far: beside, tops lined up.
+        assert_eq!(place(&t, 0, 2700, 90), Some((2560, 0)));
+        // On top of the other, towards its left: goes left of it.
+        assert_eq!(place(&t, 0, -2000, 10), Some((-2560, 0)));
+        // Above and below.
+        assert_eq!(place(&t, 0, 100, -1500), Some((0, -1440)));
+        assert_eq!(place(&t, 0, 900, 1600), Some((900, 1440)));
+        // Clearly lower on purpose: stays lower.
+        assert_eq!(place(&t, 0, 2600, 600), Some((2560, 600)));
+        // Far away corner: still shares an edge.
+        let (x, y) = place(&t, 0, 9000, 9000).unwrap();
+        let mut moved = t.clone();
+        (moved[0].spot.as_mut().unwrap().x, moved[0].spot.as_mut().unwrap().y) = (x, y);
+        assert!(check(&desk(), &moved).warnings.is_empty());
+    }
+
+    /// Wherever a screen is dropped, the result is a valid layout.
+    #[test]
+    fn dropping_anywhere_is_valid() {
+        let d = setup(vec![
+            on(screen("A", "a", monitor("m")), 0, 0, true),
+            on(other("B", "b", 1920, 1080), 2560, 0, false),
+            on(screen("C", "c", monitor("m")), 4480, 0, false),
+        ]);
+        for i in 0..3 {
+            for x in (-9000..9000).step_by(700) {
+                for y in (-6000..6000).step_by(500) {
+                    let mut t = current(&d);
+                    let (nx, ny) = place(&t, i, x, y).unwrap();
+                    let s = t[i].spot.as_mut().unwrap();
+                    (s.x, s.y) = (nx, ny);
+                    tidy(&mut t);
+                    let p = check(&d, &t);
+                    assert!(p.errors.is_empty() && p.warnings.is_empty(), "{i} {x},{y}: {p:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn resizing_keeps_neighbours_attached() {
+        let d = desk();
+        let mut t = current(&d);
+        resize(&mut t, 1, Mode::new(1920, 1080, 60.0), Rotation::Normal);
+        assert_eq!(at(&t), [Some((1920, 0)), Some((0, 0))]);
+        resize(&mut t, 1, Mode::new(2560, 1440, 144.0), Rotation::Left);
+        assert_eq!(at(&t), [Some((1440, 0)), Some((0, 0))]);
+        resize(&mut t, 1, Mode::new(2560, 1440, 144.0), Rotation::Normal);
+        assert_eq!(t, current(&d));
     }
 }

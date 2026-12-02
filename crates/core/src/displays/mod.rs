@@ -2,6 +2,8 @@
 //! would have to change.
 //!
 //! * [`randr`] reads the real screens (and only reads),
+//! * [`server`] is the X server or a simulated one, for reading and changing,
+//! * [`pending`] is a change waiting for "keep these changes?",
 //! * [`profiles`] is `displays.toml` and the matching,
 //! * [`layout`] arranges screens nobody has arranged yet, and checks layouts.
 //!
@@ -10,8 +12,10 @@
 
 pub mod edid;
 pub mod layout;
+pub mod pending;
 pub mod profiles;
 pub mod randr;
+pub mod server;
 
 use serde::{Deserialize, Serialize};
 
@@ -45,7 +49,7 @@ impl Monitor {
 
 /// A resolution and refresh rate. The rate is in millihertz, so 59.94 and 60
 /// stay different and modes can be compared exactly.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Mode {
     pub width: u32,
     pub height: u32,
@@ -99,7 +103,7 @@ impl Rotation {
 }
 
 /// How a screen is being used right now.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Active {
     pub mode: Mode,
     pub x: i32,
@@ -110,7 +114,7 @@ pub struct Active {
 }
 
 /// A connected monitor.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Screen {
     /// What xrandr and bspwm call it, e.g. "DP-0". Can change with the cable.
     pub connector: String,
@@ -150,11 +154,15 @@ impl Screen {
 }
 
 /// Everything connected, and what the graphics card can drive.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Setup {
     pub screens: Vec<Screen>,
     /// Disconnected outputs that still show a picture nobody sees.
+    #[serde(default)]
     pub stale: Vec<String>,
+    /// Every output there is and its socket, connected or not.
+    #[serde(default)]
+    pub sockets: Vec<(String, String)>,
     /// Screens that can be on at once.
     pub max_active: usize,
     /// Largest desktop the X server allows.
@@ -210,7 +218,7 @@ pub(crate) mod fake {
     }
 
     pub fn setup(screens: Vec<Screen>) -> Setup {
-        Setup { screens, stale: vec![], max_active: 4, max_size: (32767, 32767) }
+        Setup { screens, stale: vec![], sockets: vec![], max_active: 4, max_size: (32767, 32767) }
     }
 
     /// The desk this was written for: twins, main one on the right.
