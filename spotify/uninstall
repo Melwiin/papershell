@@ -1,0 +1,8 @@
+#!/bin/bash
+# Take back what spotify/install did: sudo spotify/uninstall
+set -eu
+
+[ "$(id -u)" = 0 ] && [ -n "${SUDO_USER:-}" ] || { echo "Run it with sudo." >&2; exit 1; }
+rm -f /etc/pacman.d/hooks/papershell-spotify.hook /usr/local/lib/papershell/spotify-{reapply,hook}
+echo "Removed. As yourself, 'spicetify restore' gives Spotify its own look back; after that"
+echo "'sudo setfacl -x u:$SUDO_USER /opt/spotify' takes the write access away."

@@ -171,7 +171,7 @@ Most apps ask the desktop portal whether it's light or dark. Under a plain `star
 
 For kitty, add `include theme.conf` to `kitty.conf`.
 
-papershell writes a GTK theme and an icon theme for Paper and for Ink (`papershell-paper` and `papershell-ink` in `~/.local/share/themes` and `~/.local/share/icons`) and switches them along. Thunar, its folders and the icons of files and drives are drawn in the style; other GTK apps keep Adwaita. To open folders in Thunar:
+papershell writes a GTK theme and an icon theme for Paper and for Ink (`papershell-paper` and `papershell-ink` in `~/.local/share/themes` and `~/.local/share/icons`) and switches them along. Thunar, its folders and the icons of files and drives are drawn in the style; other GTK apps keep Adwaita. Spotify follows too, through spicetify: see [spotify/README.md](spotify/README.md). To open folders in Thunar:
 
 ```bash
 xdg-mime default thunar.desktop inode/directory

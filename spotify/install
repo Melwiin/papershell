@@ -1,0 +1,39 @@
+#!/bin/bash
+# Let spicetify write to Spotify's folder, and put the theme back after every update.
+# sudo spotify/install; everything can be taken back with spotify/uninstall.
+set -eu
+
+[ "$(id -u)" = 0 ] || { echo "Run it with sudo." >&2; exit 1; }
+user="${SUDO_USER:-}"
+[ -n "$user" ] && [ "$user" != root ] && id "$user" > /dev/null || { echo "Run it with sudo, as yourself." >&2; exit 1; }
+here="$(cd "$(dirname "$0")" && pwd)"
+lib=/usr/local/lib/papershell
+hook=/etc/pacman.d/hooks/papershell-spotify.hook
+
+[ -d /opt/spotify ] || { echo "Spotify isn't in /opt/spotify." >&2; exit 1; }
+install -d "$lib" "$(dirname "$hook")"
+install -m 755 "$here/reapply" "$lib/spotify-reapply"
+home="$(getent passwd "$user" | cut -d: -f6)"
+cat > "$lib/spotify-hook" <<END
+#!/bin/bash
+# Written by papershell's spotify/install.
+setfacl -m u:$user:rwx /opt/spotify
+setfacl -R -m u:$user:rwX /opt/spotify/Apps
+exec runuser -u $user -- env -i HOME='$home' PATH=/usr/bin LANG=C.UTF-8 $lib/spotify-reapply
+END
+chmod 755 "$lib/spotify-hook"
+cat > "$hook" <<END
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Package
+Target = spotify
+
+[Action]
+Description = Putting the papershell theme back into Spotify...
+When = PostTransaction
+Exec = $lib/spotify-hook
+END
+setfacl -m "u:$user:rwx" /opt/spotify
+setfacl -R -m "u:$user:rwX" /opt/spotify/Apps
+echo "Done: after an update of Spotify the theme is put back. Restart Spotify then."

@@ -199,6 +199,9 @@ pub fn apply_external(theme: Theme) {
     if let Err(e) = crate::desktop::install() {
         eprintln!("papershell: GTK and icon themes: {e}");
     }
+    if let Err(e) = crate::desktop::spotify::apply(theme) {
+        eprintln!("papershell: Spotify: {e}");
+    }
     let scheme = if p.dark { "prefer-dark" } else { "prefer-light" };
     let name = crate::desktop::name(theme);
     // The XDG portal (~/.config/xdg-desktop-portal/portals.conf → gtk backend)

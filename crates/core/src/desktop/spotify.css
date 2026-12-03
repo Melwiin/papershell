@@ -1,0 +1,257 @@
+/* Spotify in Paper and Ink, through spicetify. The colors are in color.ini, so they
+   can change while Spotify runs; this says what they are for.
+
+   Spotify renames its classes with every release. Only what it keeps is used here:
+   its color tokens, its data-testid's, landmarks and labels. */
+
+/* ── Colors ──────────────────────────────────────────────────────── */
+.encore-dark-theme,
+.encore-light-theme,
+.encore-dark-theme .encore-base-set,
+.encore-light-theme .encore-base-set,
+.encore-dark-theme .encore-app-frame-set,
+.encore-light-theme .encore-app-frame-set {
+  --background-base: var(--spice-main) !important;
+  --background-highlight: var(--spice-highlight) !important;
+  --background-press: var(--spice-line) !important;
+  --background-elevated-base: var(--spice-main) !important;
+  --background-elevated-highlight: var(--spice-highlight) !important;
+  --background-elevated-press: var(--spice-line) !important;
+  --background-tinted-base: var(--spice-highlight) !important;
+  --background-tinted-highlight: var(--spice-highlight) !important;
+  --background-tinted-press: var(--spice-line) !important;
+  --text-base: var(--spice-text) !important;
+  --text-subdued: var(--spice-subtext) !important;
+  --text-bright-accent: var(--spice-text) !important;
+  --text-negative: var(--spice-notification-error) !important;
+  --text-warning: var(--spice-ochre) !important;
+  --text-positive: var(--spice-green) !important;
+  --text-announcement: var(--spice-notification) !important;
+  --essential-base: var(--spice-text) !important;
+  --essential-subdued: var(--spice-subtext) !important;
+  --essential-bright-accent: var(--spice-text) !important;
+  --essential-negative: var(--spice-notification-error) !important;
+  --essential-warning: var(--spice-ochre) !important;
+  --essential-positive: var(--spice-green) !important;
+  --essential-announcement: var(--spice-notification) !important;
+  --decorative-base: var(--spice-text) !important;
+  --decorative-subdued: var(--spice-line) !important;
+}
+
+/* Filled: ink, with paper on it. */
+.encore-dark-theme .encore-bright-accent-set,
+.encore-light-theme .encore-bright-accent-set,
+.encore-dark-theme .encore-inverted-set,
+.encore-light-theme .encore-inverted-set {
+  --background-base: var(--spice-solid-bg) !important;
+  --background-highlight: var(--spice-solid-bg) !important;
+  --background-press: var(--spice-subtext) !important;
+  --background-elevated-base: var(--spice-solid-bg) !important;
+  --background-elevated-highlight: var(--spice-solid-bg) !important;
+  --background-elevated-press: var(--spice-subtext) !important;
+  --background-tinted-base: var(--spice-solid-bg) !important;
+  --background-tinted-highlight: var(--spice-solid-bg) !important;
+  --background-tinted-press: var(--spice-subtext) !important;
+  --text-base: var(--spice-solid-fg) !important;
+  --text-subdued: var(--spice-solid-fg) !important;
+  --text-bright-accent: var(--spice-solid-fg) !important;
+  --essential-base: var(--spice-solid-fg) !important;
+  --essential-subdued: var(--spice-solid-fg) !important;
+  --essential-bright-accent: var(--spice-solid-fg) !important;
+  --decorative-base: var(--spice-solid-fg) !important;
+  --decorative-subdued: var(--spice-subtext) !important;
+}
+
+/* ── Shape and type ──────────────────────────────────────────────── */
+:root,
+.encore-layout-themes {
+  --encore-corner-radius-smaller: 0 !important;
+  --encore-corner-radius-base: 0 !important;
+  --encore-corner-radius-larger: 0 !important;
+  --encore-border-radius-rounded: 0 !important;
+  --encore-image-border-radius: 0 !important;
+  --encore-title-font-stack: "Inter", sans-serif !important;
+  --encore-body-font-stack: "Inter", sans-serif !important;
+}
+*,
+*::before,
+*::after {
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  /* Where a row of covers runs out of the window. */
+  --carousel-start-chevron-gradient: rgba(var(--spice-rgb-main), 0.8) !important;
+  --carousel-end-chevron-gradient: rgba(var(--spice-rgb-main), 0.8) !important;
+}
+body,
+.spotify-mix-non-latin,
+.spotify-mix-non-latin body {
+  --encore-title-font-stack: "Inter", sans-serif !important;
+  --encore-body-font-stack: "Inter", sans-serif !important;
+}
+
+/* ── Hairlines between the parts of the window, instead of gaps ──── */
+.Root > div:first-child {
+  gap: 0 !important;
+  padding: 0 !important;
+  --panel-gap: 0 !important;
+}
+#global-nav-bar {
+  border-bottom: 1px solid var(--spice-line);
+}
+#Desktop_LeftSidebar_Id {
+  border-right: 1px solid var(--spice-line);
+}
+#Desktop_PanelContainer_Id {
+  border-left: 1px solid var(--spice-line);
+}
+[data-testid="now-playing-bar"] {
+  position: relative;
+}
+:has(> [data-testid="now-playing-bar"]) {
+  border-top: 1px solid var(--spice-line);
+}
+
+/* ── Labels: small, spaced, in mono ──────────────────────────────── */
+#Desktop_LeftSidebar_Id h1,
+#main-view h2[data-encore-id="listRowTitle"],
+#main-view h2[data-encore-id="text"],
+#Desktop_PanelContainer_Id h2[data-encore-id="text"],
+[data-testid="playback-position"],
+[data-testid="playback-duration"] {
+  font-family: "JetBrains Mono", "JetBrainsMono Nerd Font", monospace !important;
+  font-weight: 400 !important;
+}
+#Desktop_LeftSidebar_Id h1,
+#main-view h2[data-encore-id="listRowTitle"],
+#main-view h2[data-encore-id="text"],
+#Desktop_PanelContainer_Id h2[data-encore-id="text"] {
+  font-size: 12px !important;
+  letter-spacing: 2.6px !important;
+  text-transform: uppercase;
+}
+#main-view h2[data-encore-id] *,
+#Desktop_PanelContainer_Id h2[data-encore-id] * {
+  font: inherit !important;
+  letter-spacing: inherit !important;
+  text-transform: inherit !important;
+}
+
+/* ── Buttons, chips, fields ──────────────────────────────────────── */
+[data-encore-id="chip"] > span {
+  background-color: transparent !important;
+  border: 1px solid var(--spice-line);
+  color: var(--spice-subtext) !important;
+}
+[data-encore-id="chip"]:hover > span {
+  color: var(--spice-text) !important;
+}
+[data-encore-id="chip"][aria-checked="true"] > span,
+[class*="chip--selected"] > span {
+  background-color: var(--spice-solid-bg) !important;
+  border-color: var(--spice-solid-bg);
+  color: var(--spice-solid-fg) !important;
+}
+[data-encore-id="buttonSecondary"] {
+  border: 1px solid var(--spice-line) !important;
+}
+[data-encore-id="buttonSecondary"]:hover {
+  border-color: var(--spice-text) !important;
+}
+[data-encore-id="buttonPrimary"]:hover,
+[data-encore-id="buttonSecondary"]:hover,
+[data-encore-id="buttonPrimary"] > span:hover {
+  transform: none !important;
+}
+#global-nav-bar form[role="search"] input {
+  background-color: var(--spice-main) !important;
+  border: 0 solid var(--spice-line) !important;
+  border-width: 0 1px !important;
+}
+#global-nav-bar form[role="search"] input:focus {
+  background-color: var(--spice-highlight) !important;
+  outline: none !important;
+}
+
+/* ── Player ──────────────────────────────────────────────────────── */
+.playback-progressbar,
+.x-progressBar-progressBarBg {
+  --progress-bar-height: 2px;
+}
+.x-progressBar-progressBarBg {
+  background-color: var(--spice-line) !important;
+}
+.x-progressBar-fillColor,
+.x-progressBar-progressBarBg > div > div {
+  background-color: var(--spice-text) !important;
+}
+
+/* ── Covers sit on paper ─────────────────────────────────────────── */
+[data-testid="lyrics-npv-section"] {
+  background-color: var(--spice-highlight) !important;
+  --lyrics-color-active: var(--spice-text) !important;
+  --lyrics-color-inactive: var(--spice-subtext) !important;
+}
+
+/* ── Pages are paper, not the color of their cover ───────────────── */
+#main-view main > div > [style*="background-color"]:empty,
+#main-view [data-testid$="-page"] > [style*="background-color"]:empty,
+#main-view [data-testid="entity-header"] > [style*="background-color"]:empty,
+#main-view [data-testid="entity-header"] > [style*="background-color"]:empty + div:empty {
+  background: none !important;
+}
+#main-view [data-testid="entity-header"] {
+  border-bottom: 1px solid var(--spice-line);
+}
+#main-view .main-view-container__scroll-node [style*="--background-base"],
+#main-view .main-view-container__scroll-node [style*="--background-base"]::before,
+#main-view .main-view-container__scroll-node [style*="--background-base"]::after,
+#main-view [data-testid="topbar"] [style*="--background-base"],
+#main-view [data-testid="topbar"] [style*="--background-base"]::before,
+#main-view [data-testid="topbar"] [style*="--background-base"]::after,
+#main-view [data-testid="topbar"] [style*="--background-base"] > div:empty {
+  background: var(--spice-main) !important;
+}
+#main-view [data-testid="topbar"] [style*="--background-base"] {
+  border-bottom: 1px solid var(--spice-line);
+}
+#main-view [data-testid="entity-header"] :is(a, div, span) {
+  color: var(--spice-text) !important;
+}
+/* Artists stand on their photo. */
+#main-view .main-view-container:has(.before-scroll-node [data-testid="background-image"]) [data-testid="entity-header"] :is(a, div, span) {
+  color: #fff !important;
+}
+#main-view [data-testid="home-ad-card"] > div {
+  background-color: var(--spice-highlight) !important;
+}
+/* Words on a picture stay white. */
+#Desktop_PanelContainer_Id [style*="background-image"] h2[data-encore-id] {
+  color: #fff !important;
+}
+
+/* ── Menus and windows ───────────────────────────────────────────── */
+[role="menu"],
+[data-testid="dialog-root"] > div,
+[role="tooltip"] {
+  background-color: var(--spice-main) !important;
+  border: 1px solid var(--spice-text) !important;
+}
+[role="menu"] [role="menu"] {
+  border: none !important;
+}
+[role="menuitem"]:hover,
+[role="menuitem"]:focus,
+[role="menuitemradio"]:hover,
+[role="menuitemcheckbox"]:hover {
+  background-color: var(--spice-solid-bg) !important;
+  color: var(--spice-solid-fg) !important;
+}
+[role="menuitem"]:hover *,
+[role="menuitemradio"]:hover *,
+[role="menuitemcheckbox"]:hover * {
+  color: var(--spice-solid-fg) !important;
+}
+::selection {
+  background-color: var(--spice-solid-bg);
+  color: var(--spice-solid-fg);
+}

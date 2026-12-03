@@ -1,0 +1,29 @@
+#!/bin/bash
+# Put the papershell theme back into a Spotify that has just been updated. Run as the
+# user, by hand or by the pacman hook. Spotify keeps its own files if it fails.
+set -u
+
+conf="${SPICETIFY_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/spicetify}/config-xpui.ini"
+value() { sed -n "s/^$1[[:space:]]*=[[:space:]]*//p" "$conf" | head -1; }
+
+[ -f "$conf" ] && [ "$(value current_theme)" = papershell ] || exit 0
+apps="$(value spotify_path)"
+apps="${apps%/}/Apps"
+# Packed files are Spotify's own: there is something to do.
+[ -f "$apps/xpui.spa" ] && [ -f "$apps/login.spa" ] || exit 0
+
+keep="${XDG_STATE_HOME:-$HOME/.local/state}/papershell/spotify"
+mkdir -p "$keep" && cp -f "$apps"/{xpui,login}.spa "$keep/" || exit 1
+
+back() {
+	echo "papershell: Spotify keeps its own look: $1" >&2
+	mkdir -p "$apps" && rm -rf "$apps/xpui" "$apps/login" && cp -f "$keep"/*.spa "$apps/"
+	exit 1
+}
+
+# What was unpacked belongs to the old version.
+rm -rf "$apps/xpui" "$apps/login"
+spicetify -n clear < /dev/null > /dev/null 2>&1
+timeout 180 spicetify -n backup apply < /dev/null > "$keep/log" 2>&1 || back "see $keep/log"
+[ -f "$apps/xpui/index.html" ] && [ -f "$apps/xpui/user.css" ] || back "see $keep/log"
+echo "papershell: the theme is in Spotify again"
