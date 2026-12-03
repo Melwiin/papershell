@@ -3,12 +3,15 @@
 //! Usage:
 //!   papershell-drives mount               mount what's on the list (the service)
 //!   papershell-drives set UUID off|ro|rw  change the list, for whoever asks (through pkexec)
+//!   papershell-drives repair UUID         repair a drive, for whoever asks (through pkexec)
 //!   papershell-drives check               does it start at all?
 //!
 //! It can't keep the computer from starting: nothing waits for it, it gives up after
 //! a while, and it always ends well. /etc/fstab is never touched.
 
 mod mount;
+mod ntfs;
+mod repair;
 #[cfg(test)]
 mod tests;
 
@@ -18,9 +21,10 @@ use std::time::Duration;
 
 use gtk::gio;
 use papershell_core::bus;
-use papershell_core::storage::startup::{LIST, List, REPORT, Report, Want, tidy, uuid_ok};
+use papershell_core::storage::startup::{Entry, LIST, List, REPORT, Report, Want, tidy, uuid_ok};
 
 use mount::{Found, Tools};
+use repair::Kit;
 
 /// For a single drive to appear, and for udisks to answer.
 const APPEAR: Duration = Duration::from_secs(10);
@@ -100,12 +104,39 @@ fn set(t: &Tools, f: &Files, user: &str, uuid: &str, want: Want) -> Result<(), S
     write(&f.report, &serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?)
 }
 
+/// Repair a drive and mount it again: as on the list, or for writing.
+fn mend(kit: &Kit, t: &Tools, f: &Files, user: &str, uuid: &str) -> Result<(), String> {
+    if !uuid_ok(uuid) {
+        return Err("that isn't a drive's id".into());
+    }
+    let list = List::load(&f.list)?;
+    let e = list.drives.iter().find(|d| d.uuid == uuid).cloned().unwrap_or_else(|| Entry {
+        uuid: uuid.into(),
+        name: String::new(),
+        user: user.into(),
+        read_only: false,
+    });
+    let (r, outcome) = repair::one(kit, t, &e);
+    if let Some(o) = outcome {
+        let mut report = Report::load(&f.report);
+        report.put(o);
+        write(&f.report, &serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?)?;
+    }
+    r
+}
+
 /// Who asked: pkexec says so.
 fn asked_by(uid: Option<String>, passwd: &str) -> Option<String> {
     let uid = uid?;
     let number: u32 = uid.parse().ok()?;
     let line = passwd.lines().find(|l| l.split(':').nth(2) == Some(&uid))?;
     (number >= 1000).then(|| line.split(':').next().unwrap_or_default().to_owned()).filter(|n| !n.is_empty())
+}
+
+fn person() -> Result<String, String> {
+    let passwd = std::fs::read_to_string("/etc/passwd").map_err(|e| e.to_string())?;
+    let uid = std::env::var("PKEXEC_UID").or_else(|_| std::env::var("SUDO_UID")).ok();
+    asked_by(uid, &passwd).ok_or_else(|| "run it through pkexec".into())
 }
 
 fn run(args: &[String]) -> Result<(), String> {
@@ -126,12 +157,10 @@ fn run(args: &[String]) -> Result<(), String> {
         }
         ["set", uuid, want] => {
             let want = Want::parse(want).ok_or("off, ro or rw?")?;
-            let passwd = std::fs::read_to_string("/etc/passwd").map_err(|e| e.to_string())?;
-            let uid = std::env::var("PKEXEC_UID").or_else(|_| std::env::var("SUDO_UID")).ok();
-            let user = asked_by(uid, &passwd).ok_or("run it through pkexec")?;
-            set(&tools()?, &files, &user, uuid, want)
+            set(&tools()?, &files, &person()?, uuid, want)
         }
-        _ => Err("usage: papershell-drives mount | set UUID off|ro|rw | check".into()),
+        ["repair", uuid] => mend(&Kit { bin: "/usr/bin".into() }, &tools()?, &files, &person()?, uuid),
+        _ => Err("usage: papershell-drives mount | set UUID off|ro|rw | repair UUID | check".into()),
     }
 }
 

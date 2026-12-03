@@ -105,12 +105,19 @@ fn mounting() {
     assert!(asked.lock().unwrap().iter().all(|u| u == "me"), "on the user's behalf");
 
     // What speaks against writing: to read only, with the reason. udisks isn't asked to write.
-    for (what, hibernated, damaged) in [("exit 14", true, false), ("exit 15", false, true), ("exit 13", false, true), ("exit 18", false, false), ("sleep 20", false, false)] {
+    use papershell_core::storage::startup::Trouble;
+    for (what, trouble) in [
+        ("exit 14", Some(Trouble::Hibernated)),
+        ("exit 15", Some(Trouble::Unclean)),
+        ("exit 13", Some(Trouble::Damaged)),
+        ("exit 18", None),
+        ("sleep 20", None),
+    ] {
         reset(data.clone(), games.clone());
         let mut t = tools(probe(&dir, what));
         t.limit = 700;
         let o = mount::one(&t, &e("uuid-sda3", false));
-        assert_eq!((o.result, o.hibernated, o.damaged), (Went::ReadOnly, hibernated, damaged), "{what}");
+        assert_eq!((o.result, o.trouble), (Went::ReadOnly, trouble), "{what}");
         assert!(!o.why.is_empty());
         let how = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let h = how.clone();
@@ -127,7 +134,7 @@ fn mounting() {
     let p = data.clone();
     over(Box::new(move |f| f.broken(&p, "Failed", "volume is dirty and \"force\" flag is not set!")));
     let o = mount::one(&t, &e("uuid-sda3", false));
-    assert_eq!((o.result, o.why.as_str(), o.damaged), (Went::ReadOnly, "It wasn't shut down cleanly.", true));
+    assert_eq!((o.result, o.why.as_str(), o.trouble), (Went::ReadOnly, "It wasn't shut down cleanly.", Some(Trouble::Unclean)));
     // Not even to read.
     let p = data.clone();
     over(Box::new(move |f| f.dead(&p)));
@@ -175,7 +182,169 @@ fn mounting() {
     set(&t, &files, "me", "uuid-sda3", Want::Off).unwrap();
     assert!(List::load(&files.list).unwrap().drives.is_empty() && Report::load(&files.report).drives.is_empty());
 
+    // ── Repairing ──
+    // Programs of our own, which note what they're asked and end as they're told.
+    let bin = dir.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let program = |name: &str, what: &str| {
+        let p = bin.join(name);
+        std::fs::write(&p, format!("#!/bin/sh\necho {name} \"$@\" >> {}/ran\n{what}\n", dir.display())).unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    };
+    let ran = || {
+        let s = std::fs::read_to_string(dir.join("ran")).unwrap_or_default();
+        let _ = std::fs::remove_file(dir.join("ran"));
+        s
+    };
+    let kit = super::Kit { bin: bin.clone() };
+    let mend = |t: &Tools, uuid: &str| super::mend(&kit, t, &files, "me", uuid);
+    let _ = std::fs::remove_file(&files.report);
+    reset(data.clone(), games.clone());
+
+    // Not installed: said, and mounted as before.
+    let why = mend(&t, "uuid-sda3").unwrap_err();
+    assert!(why.contains("ntfsprogs"), "{why}");
+    assert_eq!(Report::load(&files.report).of("uuid-sda3").unwrap().result, Went::Mounted);
+
+    // All right: looked at first, then repaired, then mounted to write.
+    program("ntfsfix", "exit 0");
+    mend(&t, "uuid-sda3").unwrap();
+    assert_eq!(ran(), "ntfsfix --no-action /dev/sda3\nntfsfix --clear-dirty /dev/sda3\n");
+    let o = Report::load(&files.report).of("uuid-sda3").cloned().unwrap();
+    assert_eq!((o.result, o.why.as_str()), (Went::Mounted, ""));
+
+    // Beyond repair: nothing is changed.
+    program("ntfsfix", "exit 1");
+    let why = mend(&tools(probe(&dir, "exit 13")), "uuid-sda3").unwrap_err();
+    assert!(why.contains("beyond") && why.contains("chkdsk"), "{why}");
+    assert_eq!(ran(), "ntfsfix --no-action /dev/sda3\n");
+    assert_eq!(Report::load(&files.report).of("uuid-sda3").unwrap().result, Went::ReadOnly);
+
+    // Hibernated, or it can't be told: ntfsfix isn't even started.
+    program("ntfsfix", "exit 0");
+    for (what, word) in [("exit 14", "hibernated"), ("exit 18", "checked")] {
+        let why = mend(&tools(probe(&dir, what)), "uuid-sda3").unwrap_err();
+        assert!(why.contains(word), "{why}");
+        assert_eq!(ran(), "", "{what}");
+        assert_eq!(Report::load(&files.report).of("uuid-sda3").unwrap().result, Went::ReadOnly);
+    }
+    // Repaired, but the probe still isn't happy.
+    let why = mend(&tools(probe(&dir, "exit 15")), "uuid-sda3").unwrap_err();
+    assert!(why.contains("wasn't enough"), "{why}");
+    ran();
+
+    // In use: left as it is.
+    let p = data.clone();
+    over(Box::new(move |f| f.broken(&format!("unmount {p}"), "DeviceBusy", "target is busy")));
+    assert!(mend(&t, "uuid-sda3").unwrap_err().contains("still using"));
+    assert_eq!(ran(), "");
+    let p = data.clone();
+    over(Box::new(move |f| f.fixed(&format!("unmount {p}"))));
+
+    // ext4: only what's safe; damage that needs decisions is left.
+    program("e2fsck", "exit 1");
+    mend(&t, "uuid-nvme0n1p1").unwrap();
+    assert_eq!(ran(), "e2fsck -f -p /dev/nvme0n1p1\n");
+    program("e2fsck", "exit 4");
+    assert!(mend(&t, "uuid-nvme0n1p1").unwrap_err().contains("decisions"));
+    ran();
+
+    // Never these.
+    for uuid in ["uuid-sdd2", "uuid-sdc2", "uuid-sdc3", "uuid-none", "../x"] {
+        assert!(mend(&t, uuid).is_err(), "{uuid}");
+    }
+    assert_eq!(ran(), "");
+
     drop(jobs);
     thread.join().unwrap();
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The real programs, on image files: damaged on purpose, repaired, still whole.
+#[test]
+fn real_programs_on_images() {
+    use std::io::{Seek, SeekFrom, Write};
+    use std::process::Command;
+    let dir = std::env::temp_dir().join(format!("papershell-images-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let ok = |c: &mut Command| c.output().map(|o| o.status.code().unwrap_or(-1)).unwrap_or(-2);
+    for (fs, make, check, fix, good) in [
+        ("ext4", vec!["mkfs.ext4", "-q", "-F"], vec!["e2fsck", "-f", "-n"], vec!["e2fsck", "-f", "-p"], vec![0, 1]),
+        ("vfat", vec!["mkfs.fat", "-F", "32"], vec!["fsck.fat", "-n"], vec!["fsck.fat", "-a", "-w"], vec![0, 1]),
+        ("exfat", vec!["mkfs.exfat"], vec!["fsck.exfat", "-n"], vec!["fsck.exfat", "-p"], vec![0, 1]),
+    ] {
+        assert!(papershell_core::storage::startup::tool(fs).is_some_and(|(p, _)| p == fix[0]), "{fs}");
+        let img = dir.join(fs);
+        std::fs::File::create(&img).unwrap().set_len(64 << 20).unwrap();
+        let with = |words: &[&str]| ok(Command::new(words[0]).args(&words[1..]).arg(&img));
+        if with(&make) != 0 {
+            eprintln!("{fs}: not installed, skipped");
+            continue;
+        }
+        assert_eq!(with(&check), 0, "{fs}: new");
+        let mut f = std::fs::OpenOptions::new().write(true).open(&img).unwrap();
+        match fs {
+            // "Not cleanly unmounted", and a wrong count. (The superblock has a checksum.)
+            "ext4" => {
+                for what in ["ssv state 0", "ssv free_blocks_count 7"] {
+                    assert_eq!(ok(Command::new("debugfs").args(["-w", "-R", what]).arg(&img)), 0);
+                }
+            }
+            // The two copies of the table differ.
+            "vfat" => {
+                f.seek(SeekFrom::Start(32 * 512 + 40)).unwrap();
+                f.write_all(&[9, 0, 0, 0]).unwrap();
+            }
+            // "Dirty".
+            _ => {
+                f.seek(SeekFrom::Start(0x6a)).unwrap();
+                f.write_all(&[2, 0]).unwrap();
+            }
+        }
+        drop(f);
+        let code = with(&fix);
+        assert!(good.contains(&code), "{fs}: {code}");
+        assert_eq!(with(&check), 0, "{fs}: repaired");
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The whole way for NTFS, on an image file: marked as Windows does it, noticed,
+/// repaired, and the files still there. Needs ntfsprogs.
+#[test]
+fn ntfs_image() {
+    use std::process::Command;
+    let dir = std::env::temp_dir().join(format!("papershell-ntfs-image-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let img = dir.join("ntfs");
+    std::fs::File::create(&img).unwrap().set_len(64 << 20).unwrap();
+    let path = img.to_str().unwrap().to_owned();
+    let run = |words: &[&str]| Command::new(words[0]).args(&words[1..]).output().map(|o| o.status.code().unwrap_or(-1)).unwrap_or(-2);
+    if run(&["mkfs.ntfs", "-F", "-Q", "-q", &path]) != 0 {
+        eprintln!("ntfsprogs isn't installed, skipped");
+        let _ = std::fs::remove_dir_all(dir);
+        return;
+    }
+    let marked = || super::ntfs::marked(&path);
+    let state = || Ntfs::read(Some(run(&["ntfs-3g.probe", "--readwrite", &path])));
+    assert_eq!((marked(), state()), (Some(false), Ntfs::Fine), "new");
+    // A file on it.
+    std::fs::write(dir.join("file"), b"still here").unwrap();
+    assert_eq!(run(&["ntfscp", &path, dir.join("file").to_str().unwrap(), "file"]), 0);
+    let content = || Command::new("ntfscat").args([path.as_str(), "file"]).output().unwrap().stdout;
+    // Windows' mark: ntfsfix alone leaves it, so that Windows checks.
+    assert_eq!(run(&["ntfsfix", &path]), 0);
+    assert_eq!((marked(), state()), (Some(true), Ntfs::Fine), "marked, but in order");
+    // Looking changes nothing.
+    let before = std::fs::read(&img).unwrap();
+    assert_eq!(run(&["ntfsfix", "--no-action", &path]), 0);
+    assert!(std::fs::read(&img).unwrap() == before, "--no-action changed something");
+    assert_eq!(run(&["ntfsfix", "--clear-dirty", &path]), 0);
+    assert_eq!((marked(), state()), (Some(false), Ntfs::Fine), "repaired");
+    assert_eq!(content(), b"still here");
+    // Not NTFS at all: the look says no, and nothing is done.
+    std::fs::write(&img, vec![0xa5u8; 4 << 20]).unwrap();
+    assert_eq!(marked(), None);
+    assert!(run(&["ntfsfix", "--no-action", &path]) != 0 && state() != Ntfs::Fine);
     let _ = std::fs::remove_dir_all(dir);
 }

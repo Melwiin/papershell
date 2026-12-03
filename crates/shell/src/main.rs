@@ -36,6 +36,7 @@ mod display_cards;
 mod display_popup;
 mod displays;
 mod drag;
+mod drives;
 mod hotplug;
 mod launcher;
 mod network;

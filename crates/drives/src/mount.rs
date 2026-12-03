@@ -9,7 +9,9 @@ use gtk::gio;
 use gtk::glib::{self, prelude::*};
 use papershell_core::bus::{self, Props};
 use papershell_core::storage::model::{self, Besides, FILESYSTEM, ROOT, UDISKS, Volume};
-use papershell_core::storage::startup::{Entry, Outcome, Result as Went};
+use papershell_core::storage::startup::{Entry, Outcome, Result as Went, Trouble};
+
+use crate::ntfs;
 
 #[derive(Clone)]
 pub struct Tools {
@@ -22,7 +24,7 @@ pub struct Tools {
     pub limit: i32,
 }
 
-fn call(t: &Tools, path: &str, iface: &str, method: &str, args: Option<glib::Variant>) -> Result<glib::Variant, glib::Error> {
+pub fn call(t: &Tools, path: &str, iface: &str, method: &str, args: Option<glib::Variant>) -> Result<glib::Variant, glib::Error> {
     let flags = gio::DBusCallFlags::NONE;
     t.conn.call_sync(Some(UDISKS), path, iface, method, args.as_ref(), None, flags, t.limit, gio::Cancellable::NONE)
 }
@@ -82,6 +84,15 @@ impl Ntfs {
         }
     }
 
+    pub fn trouble(self) -> Option<Trouble> {
+        match self {
+            Ntfs::Hibernated => Some(Trouble::Hibernated),
+            Ntfs::Unclean => Some(Trouble::Unclean),
+            Ntfs::Damaged => Some(Trouble::Damaged),
+            Ntfs::Fine | Ntfs::Unknown => None,
+        }
+    }
+
     pub fn why(self) -> &'static str {
         match self {
             Ntfs::Fine => "",
@@ -94,7 +105,7 @@ impl Ntfs {
 }
 
 /// With a time limit: a failing disk can take minutes to answer.
-fn probe(t: &Tools, device: &str) -> Ntfs {
+pub fn probe(t: &Tools, device: &str) -> Ntfs {
     let child = Command::new(&t.probe)
         .args(["--readwrite", device])
         .stdin(Stdio::null())
@@ -144,8 +155,7 @@ pub fn one(t: &Tools, e: &Entry) -> Outcome {
         result: Went::Failed,
         why: String::new(),
         at: String::new(),
-        hibernated: false,
-        damaged: false,
+        trouble: None,
     };
     // Wait for it to appear, but not for long.
     let end = Instant::now() + t.appear;
@@ -184,8 +194,12 @@ pub fn one(t: &Tools, e: &Entry) -> Outcome {
         if state != Ntfs::Fine {
             only_read = true;
             o.why = state.why().into();
-            o.hibernated = state == Ntfs::Hibernated;
-            o.damaged = matches!(state, Ntfs::Unclean | Ntfs::Damaged);
+            o.trouble = state.trouble();
+        } else if ntfs::marked(&v.device) == Some(true) {
+            // The kernel would refuse to write.
+            only_read = true;
+            o.why = "Windows marked it for a check.".into();
+            o.trouble = Some(Trouble::Marked);
         }
     }
     let doubted = only_read && !e.read_only;
@@ -193,7 +207,11 @@ pub fn one(t: &Tools, e: &Entry) -> Outcome {
     if let (Err(why), false) = (&r, only_read) {
         // Reading may still work.
         o.why = why.clone();
-        o.damaged = why.contains("cleanly") || why.contains("damaged");
+        o.trouble = match () {
+            _ if why.contains("cleanly") => Some(Trouble::Unclean),
+            _ if why.contains("damaged") => Some(Trouble::Damaged),
+            _ => None,
+        };
         r = udisks_mount(t, &v, &e.user, true);
         if r.is_ok() {
             (o.result, o.at) = (Went::ReadOnly, r.unwrap_or_default());
@@ -236,8 +254,7 @@ pub fn all(t: &Tools, list: &[Entry], patience: Duration) -> Vec<Outcome> {
                 result: Went::Late,
                 why: "It took too long and was left alone.".into(),
                 at: String::new(),
-                hibernated: false,
-                damaged: false,
+                trouble: None,
             })
         })
         .collect()

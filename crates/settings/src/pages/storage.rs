@@ -5,8 +5,9 @@ use std::collections::HashMap;
 use std::rc::{Rc, Weak};
 
 use gtk::{glib, prelude::*};
+use papershell_core::config::Change;
 use papershell_core::storage::model::size;
-use papershell_core::storage::startup::{self, List, Outcome, Report, Want};
+use papershell_core::storage::startup::{self, List, Outcome, Report, Trouble, Want};
 use papershell_core::storage::{self, Busy, Drive, Health, Space, State, Storage, Volume};
 
 use super::Page;
@@ -29,11 +30,17 @@ pub struct Model {
     changes: Cell<u32>,
     /// Being changed.
     changing: RefCell<Option<String>>,
+    repair: RefCell<Repair>,
     /// Drives the page was built for.
     built: RefCell<Vec<String>>,
 }
 
 impl Model {
+    #[cfg(test)]
+    pub fn refresh_for_test(&self) {
+        self.live.refresh();
+    }
+
     fn state(&self) -> State {
         self.storage.get().and_then(|s| s.as_ref()).map(|s| s.state()).unwrap_or_default()
     }
@@ -156,15 +163,16 @@ pub fn build(app: &Rc<App>) -> Vec<gtk::Box> {
                             let space: Vec<_> = d.volumes.iter().map(|v| v.mounted().and_then(|x| m.space.borrow().get(&x.at).copied())).collect();
                             let shown: Vec<_> = space.iter().map(|s| s.map(|s| (s.total, size(s.free)))).collect();
                             let (list, report) = (List::load(&startup::list_path()), Report::load(&startup::report_path()));
-                            let at_start: Vec<_> = d.volumes.iter().map(|v| (list.as_ref().map(|l| l.want(&v.uuid)), report.of(&v.uuid))).collect();
+                            let at_start: Vec<_> = d.volumes.iter().map(|v| (list.as_ref().map(|l| l.want(&v.uuid)), report.of(&v.uuid), startup::missing(&v.fs))).collect();
                             format!(
-                                "{:?} {:?} {} {shown:?} {at_start:?} {} {} {:?}",
+                                "{:?} {:?} {} {shown:?} {at_start:?} {} {} {:?} {:?}",
                                 d.volumes,
                                 st.failed,
                                 m.show_system.get(),
                                 startup::helper_path().exists(),
                                 m.changes.get(),
-                                m.changing.borrow()
+                                m.changing.borrow(),
+                                m.repair.borrow()
                             )
                         },
                         volumes,
@@ -190,6 +198,16 @@ pub fn build(app: &Rc<App>) -> Vec<gtk::Box> {
             )],
         ));
     }
+    let weak = Rc::downgrade(app);
+    let notify = toggle(app.store.get().storage.notify, move |v| {
+        if let Some(a) = weak.upgrade() {
+            a.save(&[Change::bool("storage", "notify", v)]);
+        }
+    });
+    out.push(section(
+        "NOTIFICATIONS",
+        &[row("Trouble at startup", "A drive is read-only, missing, or wasn't mounted.", &notify)],
+    ));
     out.push(section(
         "THIS PAGE",
         &[row("Show system partitions", "What Linux and Windows need to start and run. Nothing can be changed there.", &t)],
@@ -258,6 +276,11 @@ fn volumes(app: &Rc<App>, d: &Drive, st: &State, b: &gtk::Box) {
     let all = app.storage.show_system.get();
     for v in d.volumes.iter().filter(|v| all || v.system.is_none()) {
         b.append(&volume(app, v, st));
+        if v.system.is_none() && startup::uuid_ok(&v.uuid) && startup::helper_path().exists() {
+            if let Some(r) = repair(app, v, st) {
+                b.append(&r);
+            }
+        }
         if v.system.is_none() && v.mountable && startup::uuid_ok(&v.uuid) && startup::helper_path().exists() {
             b.append(&at_startup(app, v));
         }
@@ -317,13 +340,23 @@ fn choose(app: &Rc<App>, uuid: &str, want: Want) {
     let m = &app.storage;
     *m.changing.borrow_mut() = Some(uuid.to_owned());
     m.live.refresh();
-    let helper = startup::helper_path();
+    helper(app, &["set", uuid, want.word()], |a, r| {
+        a.storage.changing.take();
+        if let Err(Some(why)) = r {
+            a.complain(&format!("That couldn't be changed: {why}"));
+        }
+    });
+}
+
+/// Run the helper as root. The error: why not; nothing if the password was dismissed.
+fn helper(app: &Rc<App>, args: &[&str], done: impl FnOnce(&Rc<App>, Result<(), Option<String>>) + 'static) {
     // (Tests bring their own, which needs no password.)
     let mut argv: Vec<std::ffi::OsString> = match std::env::var_os("PAPERSHELL_DRIVES") {
         Some(_) => Vec::new(),
         None => vec!["pkexec".into()],
     };
-    argv.extend([helper.into(), "set".into(), uuid.into(), want.word().into()]);
+    argv.push(startup::helper_path().into());
+    argv.extend(args.iter().map(std::ffi::OsString::from));
     let weak = Rc::downgrade(app);
     glib::spawn_future_local(async move {
         let argv: Vec<&std::ffi::OsStr> = argv.iter().map(|a| a.as_os_str()).collect();
@@ -336,14 +369,128 @@ fn choose(app: &Rc<App>, uuid: &str, want: Want) {
             Err(e) => (-1, e.to_string()),
         };
         let Some(a) = weak.upgrade() else { return };
-        a.storage.changing.take();
+        // The last line says it; 126: dismissed at the password.
+        let why = text.trim().lines().last().unwrap_or("").trim_start_matches("papershell-drives: ").to_owned();
+        let r = match code {
+            0 => Ok(()),
+            126 => Err(None),
+            _ if why.is_empty() => Err(Some("no permission".into())),
+            _ => Err(Some(why)),
+        };
+        done(&a, r);
         a.storage.changes.set(a.storage.changes.get() + 1);
-        // 126: dismissed at the password.
-        if code != 0 && code != 126 {
-            let why = text.trim().trim_start_matches("papershell-drives: ");
-            a.complain(&format!("That couldn't be changed: {}", if why.is_empty() { "no permission" } else { why }));
-        }
         a.storage.live.refresh();
+    });
+}
+
+// ───────────────────────────── Repair ─────────────────────────────
+
+#[derive(Clone, Debug, Default, PartialEq)]
+enum Repair {
+    #[default]
+    None,
+    Asking(String),
+    Running(String),
+    Done(String, Result<(), String>),
+}
+
+impl Repair {
+    fn uuid(&self) -> Option<&str> {
+        match self {
+            Repair::None => None,
+            Repair::Asking(u) | Repair::Running(u) | Repair::Done(u, _) => Some(u),
+        }
+    }
+}
+
+/// What's wrong with a volume, as far as it's known.
+fn trouble(v: &Volume, st: &State) -> Option<(Trouble, String)> {
+    // Written to: can't be too bad.
+    if v.mounted().is_some_and(|m| !m.read_only) {
+        return None;
+    }
+    let tried = st.failed.as_ref().filter(|(p, _)| *p == v.path).map(|(_, why)| why.clone());
+    if let Some(o) = Report::load(&startup::report_path()).of(&v.uuid) {
+        if let Some(t) = o.trouble {
+            return Some((t, o.why.clone()));
+        }
+    }
+    let why = tried?;
+    match () {
+        _ if why.contains("hibernated") => Some((Trouble::Hibernated, why)),
+        _ if why.contains("cleanly") => Some((Trouble::Unclean, why)),
+        _ if why.contains("damaged") => Some((Trouble::Damaged, why)),
+        _ => None,
+    }
+}
+
+/// The rows about what's wrong, and what can be done.
+fn repair(app: &Rc<App>, v: &Volume, st: &State) -> Option<gtk::Widget> {
+    let m = &app.storage;
+    let now = m.repair.borrow().clone();
+    let mine = now.uuid() == Some(v.uuid.as_str());
+    let set = |r: Repair| act(app, move |a, _| *a.storage.repair.borrow_mut() = r.clone());
+    let quiet = || text("", "set-desc").upcast::<gtk::Widget>();
+    let (title, about, right): (String, String, gtk::Widget) = match &now {
+        Repair::Running(_) if mine => (
+            "Repairing…".into(),
+            "It's unmounted meanwhile. Don't switch the computer off.".into(),
+            quiet(),
+        ),
+        Repair::Done(_, Ok(())) if mine => (
+            "Repaired".into(),
+            "It can be written again.".into(),
+            button("OK", "btn-outline", set(Repair::None)).upcast(),
+        ),
+        Repair::Done(_, Err(why)) if mine => (
+            "Not repaired".into(),
+            why.clone(),
+            button("OK", "btn-outline", set(Repair::None)).upcast(),
+        ),
+        _ => {
+            let (t, why) = trouble(v, st)?;
+            if t == Trouble::Hibernated {
+                ("Windows is hibernated".into(), "Start Windows and shut it down completely: hold Shift while choosing Shut down.".into(), quiet())
+            } else if v.windows {
+                ("Needs a check".into(), format!("{why} It's Windows' own partition: check it there, with chkdsk and /f."), quiet())
+            } else if startup::tool(&v.fs).is_none() {
+                ("Needs a repair".into(), format!("{why} {} can't be repaired here.", v.fs_name()), quiet())
+            } else if let Some(package) = startup::missing(&v.fs) {
+                ("Needs a repair".into(), format!("{why} Repairing needs {package}. In a terminal: sudo pacman -S {package}"), quiet())
+            } else if mine && matches!(now, Repair::Asking(_)) {
+                let go = {
+                    let uuid = v.uuid.clone();
+                    act(app, move |a, _| start_repair(a, &uuid))
+                };
+                let b = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+                b.append(&button("CANCEL", "btn-outline", set(Repair::None)));
+                b.append(&button("REPAIR", "btn-solid", go));
+                (format!("Repair {}?", v.name()), t.warning(&v.fs).into(), b.upcast())
+            } else {
+                let ask = button("REPAIR", "btn-outline", set(Repair::Asking(v.uuid.clone())));
+                // One at a time.
+                ask.set_sensitive(!matches!(now, Repair::Running(_)));
+                ("Needs a repair".into(), why, ask.upcast())
+            }
+        }
+    };
+    let r = row(&title, &about, &right);
+    r.add_css_class("set-sub");
+    Some(r)
+}
+
+fn start_repair(app: &Rc<App>, uuid: &str) {
+    *app.storage.repair.borrow_mut() = Repair::Running(uuid.to_owned());
+    let id = uuid.to_owned();
+    helper(app, &["repair", uuid], move |a, r| {
+        *a.storage.repair.borrow_mut() = match r {
+            Ok(()) => Repair::Done(id, Ok(())),
+            Err(None) => Repair::None,
+            Err(Some(why)) => Repair::Done(id, Err(why)),
+        };
+        if let Some(Some(s)) = a.storage.storage.get() {
+            s.clear_failure();
+        }
     });
 }
 
@@ -450,8 +597,7 @@ mod tests {
             result,
             why: why.into(),
             at: String::new(),
-            hibernated: false,
-            damaged: false,
+            trouble: None,
         };
         use startup::Result as Went;
         assert_eq!(said(&o(Went::ReadOnly, "It wasn't shut down cleanly.")), "Only to read: it wasn't shut down cleanly.");

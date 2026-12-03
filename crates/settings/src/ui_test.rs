@@ -515,6 +515,57 @@ fn storage(app: &std::rc::Rc<App>, fake: &std::rc::Rc<udisks::FakeUdisks>) {
     wait_for("back", || on(2) == "OFF");
     let asked = std::fs::read_to_string(dir.join("asked")).unwrap();
     assert_eq!(asked, "set uuid-nvme0n1p1 rw\nset uuid-nvme0n1p1 off\nset uuid-sda3 rw\n");
+    std::fs::remove_file(dir.join("asked")).unwrap();
+    click(&row(app, "Trouble at startup"), "OFF");
+    assert!(!file().storage.notify);
+    settle();
+
+    // Repair: a drive that was marked. First without the program for it.
+    let report = |trouble: &str| {
+        let s = format!(r#"{{"drives":[{{"uuid":"uuid-sda3","name":"Big2","result":"read-only","why":"Windows marked it for a check."{trouble}}}]}}"#);
+        std::fs::write(dir.join("report"), s).unwrap();
+    };
+    report(r#","trouble":"marked""#);
+    app.storage.refresh_for_test();
+    wait_for("what's missing", || has_row(app, "Needs a repair") && texts(&row(app, "Needs a repair")).contains("sudo pacman -S ntfsprogs"));
+    assert!(find::<gtk::Button>(&row(app, "Needs a repair"), |_| true).is_empty());
+    std::fs::write(dir.join("ntfsfix"), "").unwrap();
+    app.storage.refresh_for_test();
+    wait_for("the button", || has_row(app, "Needs a repair") && !find::<gtk::Button>(&row(app, "Needs a repair"), |_| true).is_empty());
+    click(&row(app, "Needs a repair"), "REPAIR");
+    wait_for("the question", || has_row(app, "Repair Big2?"));
+    assert!(texts(&row(app, "Repair Big2?")).contains("chkdsk"));
+    shot(app, "set-storage-repair");
+    click(&row(app, "Repair Big2?"), "CANCEL");
+    wait_for("not asked", || has_row(app, "Needs a repair"));
+    assert!(!dir.join("asked").exists(), "nothing is done without a yes");
+    let script = |what: &str| {
+        std::fs::write(&helper, format!("#!/bin/sh\necho \"$@\" >> {}/asked\nsleep 0.6\n{what}\n", dir.display())).unwrap();
+    };
+    script("echo 'papershell-drives: Its damage is beyond what Linux can repair. Start Windows …' >&2; exit 1");
+    click(&row(app, "Needs a repair"), "REPAIR");
+    wait_for("the question", || has_row(app, "Repair Big2?"));
+    click(&row(app, "Repair Big2?"), "REPAIR");
+    wait_for("at work", || has_row(app, "Repairing…"));
+    wait_for("no", || has_row(app, "Not repaired"));
+    assert!(texts(&row(app, "Not repaired")).contains("beyond"));
+    click(&row(app, "Not repaired"), "OK");
+    wait_for("again", || has_row(app, "Needs a repair"));
+    script(&format!("printf '{{\"drives\":[]}}' > {}/report", dir.display()));
+    click(&row(app, "Needs a repair"), "REPAIR");
+    wait_for("the question", || has_row(app, "Repair Big2?"));
+    click(&row(app, "Repair Big2?"), "REPAIR");
+    wait_for("yes", || has_row(app, "Repaired"));
+    click(&row(app, "Repaired"), "OK");
+    wait_for("nothing more", || !has_row(app, "Repaired") && !has_row(app, "Needs a repair"));
+    assert_eq!(std::fs::read_to_string(dir.join("asked")).unwrap(), "repair uuid-sda3\nrepair uuid-sda3\n");
+    // Hibernated: no button at all.
+    report(r#","trouble":"hibernated""#);
+    app.storage.refresh_for_test();
+    wait_for("the advice", || has_row(app, "Windows is hibernated"));
+    assert!(find::<gtk::Button>(&row(app, "Windows is hibernated"), |_| true).is_empty());
+    std::fs::remove_file(dir.join("report")).unwrap();
+    app.storage.refresh_for_test();
 
     click(&row(app, "Games"), "UNMOUNT");
     wait_for("unmounted", || texts(&row(app, "Games")).contains("Not mounted"));
@@ -551,6 +602,7 @@ fn every_control_writes_its_setting() {
         std::env::set_var("PAPERSHELL_DRIVES", disks.join("papershell-drives"));
         std::env::set_var("PAPERSHELL_DRIVES_LIST", disks.join("list"));
         std::env::set_var("PAPERSHELL_DRIVES_REPORT", disks.join("report"));
+        std::env::set_var("PAPERSHELL_TOOLS", &disks);
     }
     // The class, for a window rule while taking pictures.
     glib::set_prgname(Some("papershell-shot"));

@@ -61,6 +61,55 @@ pub enum Result {
     Late,
 }
 
+/// What's wrong with a file system.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Trouble {
+    /// Windows wants it checked; nothing else is known to be wrong.
+    Marked,
+    /// Not shut down cleanly: the last changes may be missing.
+    Unclean,
+    Damaged,
+    /// Windows is hibernated: nothing may be written, repairing included.
+    Hibernated,
+}
+
+impl Trouble {
+    pub fn repairable(self) -> bool {
+        self != Trouble::Hibernated
+    }
+
+    /// What to know before repairing.
+    pub fn warning(self, fs: &str) -> &'static str {
+        match (self, fs) {
+            (Trouble::Marked, _) => {
+                "Windows marked it for a check, but its journal is in order. The repair looks for simple damage and clears the mark. A thorough check is only possible in Windows (chkdsk with /f)."
+            }
+            (_, "ntfs") => {
+                "It wasn't shut down cleanly or is damaged. The repair fixes simple damage and discards unfinished changes, so the last files written may be lost. Safer: start Windows and run chkdsk with /f there. Copy what matters first."
+            }
+            _ => "The repair only does what can be put right without a doubt. Copy what matters first.",
+        }
+    }
+}
+
+/// What repairs a file system: program, and the package it's in.
+pub fn tool(fs: &str) -> Option<(&'static str, &'static str)> {
+    Some(match fs {
+        "ntfs" => ("ntfsfix", "ntfsprogs"),
+        "ext2" | "ext3" | "ext4" => ("e2fsck", "e2fsprogs"),
+        "vfat" => ("fsck.fat", "dosfstools"),
+        "exfat" => ("fsck.exfat", "exfatprogs"),
+        _ => return None,
+    })
+}
+
+/// The package that's missing to repair this, if one is.
+pub fn missing(fs: &str) -> Option<&'static str> {
+    let (program, package) = tool(fs)?;
+    (!path("PAPERSHELL_TOOLS", "/usr/bin").join(program).exists()).then_some(package)
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Outcome {
     pub uuid: String,
@@ -70,12 +119,8 @@ pub struct Outcome {
     pub why: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub at: String,
-    /// Windows is hibernated: nothing may be written, repairing included.
-    #[serde(default)]
-    pub hibernated: bool,
-    /// A repair might help.
-    #[serde(default)]
-    pub damaged: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trouble: Option<Trouble>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -193,8 +238,7 @@ mod tests {
             result: Result::ReadOnly,
             why: "It wasn't shut down cleanly.".into(),
             at: "/x".into(),
-            hibernated: false,
-            damaged: true,
+            trouble: Some(Trouble::Marked),
         };
         let mut r = Report::default();
         r.put(Outcome { result: Result::Failed, ..o.clone() });
@@ -202,6 +246,10 @@ mod tests {
         let again: Report = serde_json::from_str(&serde_json::to_string(&r).unwrap()).unwrap();
         assert_eq!((again.of("A"), again.drives.len()), (Some(&o), 1));
         assert!(serde_json::to_string(&r).unwrap().contains("read-only"));
+        // From an older helper.
+        let old = r#"{"drives":[{"uuid":"A","name":"x","result":"failed","hibernated":true,"damaged":false}]}"#;
+        assert_eq!(serde_json::from_str::<Report>(old).unwrap().drives[0].trouble, None);
+        assert!(Trouble::Marked.repairable() && !Trouble::Hibernated.repairable());
     }
 
     #[test]

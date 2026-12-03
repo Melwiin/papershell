@@ -23,6 +23,20 @@ pub struct Config {
     pub network: Network,
     pub bluetooth: Bluetooth,
     pub windows: Windows,
+    pub storage: Storage,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Storage {
+    /// Notify when a drive had trouble at startup.
+    pub notify: bool,
+}
+
+impl Default for Storage {
+    fn default() -> Self {
+        Storage { notify: true }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -275,6 +289,7 @@ impl Default for Config {
             network: Network::default(),
             bluetooth: Bluetooth::default(),
             windows: Windows::default(),
+            storage: Storage::default(),
         }
     }
 }
@@ -423,6 +438,10 @@ over_fullscreen = false
 [windows]
 # Super + left drag lifts a tiled window; let go, it's tiled there. false: bspwm's own drag.
 drag = true
+
+[storage]
+# Notifications: a drive is read-only, missing, or wasn't mounted at startup.
+notify = true
 
 [network]
 show_in_bar = true
@@ -642,6 +661,7 @@ mod tests {
         assert_eq!(c.launcher.web[0].key, "g");
         assert_eq!(c.notifications, Notifications::default());
         assert_eq!((c.network, c.bluetooth, c.windows), (Network::default(), Bluetooth::default(), Windows::default()));
+        assert_eq!(c.storage, Storage::default());
         let r: Config = toml::from_str("[[notifications.rule]]\napp = \"x\"\naction = \"hub\"\n").unwrap();
         assert_eq!(r.notifications.rules[0].action, RuleAction::Hub);
     }

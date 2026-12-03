@@ -17,4 +17,19 @@ sudo storage/install      # undo: sudo storage/uninstall
 | That fails, too | left alone |
 | Part of the system, encrypted, two drives with one id | never touched |
 
-It never repairs or forces anything. The helper is small and runs as root; it only asks udisks to mount on your behalf. The list is `/etc/papershell/drives.toml`, how it went is in `/run/papershell/drives.json`.
+At startup it never repairs or forces anything. The helper is small and runs as root; it only asks udisks to mount on your behalf. The list is `/etc/papershell/drives.toml`, how it went is in `/run/papershell/drives.json`.
+
+## Repairing
+
+Only when you click REPAIR and confirm. It unmounts the drive, looks without changing anything, does the gentlest thing that can help, looks again, and mounts it.
+
+| | |
+| --- | --- |
+| NTFS, marked by Windows for a check | `ntfsfix --no-action`, then `ntfsfix --clear-dirty` |
+| NTFS, not shut down cleanly or damaged | the same, after a warning; `chkdsk` in Windows is safer |
+| ext2, ext3, ext4 | `e2fsck -p`: only what's safe |
+| FAT, exFAT | `fsck.fat -a`, `fsck.exfat -p` |
+| Windows hibernated, or Windows' own partition | never |
+| Btrfs, XFS, others | not from here |
+
+`ntfsfix` needs the package `ntfsprogs`. It repairs simple damage only; a thorough check of NTFS exists only in Windows.

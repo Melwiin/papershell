@@ -184,7 +184,7 @@ pub struct Alerts {
     bt_problem: RefCell<Option<String>>,
 }
 
-fn note(app: &str, glyph: &str, panel: &str, tag: &str, title: &str, body: &str) -> Notification {
+pub fn note(app: &str, glyph: &str, panel: &str, tag: &str, title: &str, body: &str) -> Notification {
     Notification {
         app: app.into(),
         icon: format!("glyph:{glyph}"),

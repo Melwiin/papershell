@@ -38,6 +38,7 @@ pub struct Shell {
     network: Option<NetworkBits>,
     bluetooth: Option<BluetoothBits>,
     drag: Option<crate::drag::Drag>,
+    drives: RefCell<Option<Rc<crate::drives::Drives>>>,
     alerts: RefCell<Option<Rc<crate::connections::alerts::Alerts>>>,
     power_ui: Rc<PowerPanel>,
     power_panel: Rc<Panel>,
@@ -288,6 +289,7 @@ impl Shell {
                 network,
                 bluetooth,
                 alerts: RefCell::default(),
+                drives: RefCell::default(),
                 drag: crate::drag::Drag::start().inspect_err(|e| eprintln!("papershell: dragging: {e}")).ok(),
                 power_ui,
                 power_panel,
@@ -330,6 +332,7 @@ impl Shell {
             let panel = match action {
                 crate::connections::alerts::NETWORK => "network",
                 crate::connections::alerts::BLUETOOTH => "bluetooth",
+                crate::drives::ACTION => return util::open_settings(Some("storage")),
                 _ => return,
             };
             if !s.panel_open(panel) {
@@ -348,6 +351,16 @@ impl Shell {
                         c.add(n, None);
                     }
                 }),
+            },
+        ));
+
+        let (w, c) = (Rc::downgrade(&shell), Rc::downgrade(&center));
+        *shell.drives.borrow_mut() = Some(crate::drives::Drives::start(
+            move || w.upgrade().is_some_and(|s| s.config.borrow().storage.notify),
+            move |n| {
+                if let Some(c) = c.upgrade() {
+                    c.add(n, None);
+                }
             },
         ));
 
