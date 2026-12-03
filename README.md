@@ -113,7 +113,7 @@ Each theme remembers its own wallpaper for every monitor. The wallpaper picker m
 | **To run** | X11, `bspwm`, `bspc`, `pactl` (PulseAudio or PipeWire), `gsettings` |
 | **Fonts** | Inter, JetBrains Mono Nerd Font, Noto Sans CJK |
 | **Recommended** | `sxhkd` for hotkeys, `picom` for compositing, `kitty` |
-| **Optional** | `i3lock-color` (themed lock screen), `nvidia-smi` (GPU card), `curl` (album covers), `polkit` |
+| **Optional** | `thunar` with `gvfs` and `tumbler` (files, drawn in the theme), `i3lock-color` (themed lock screen), `nvidia-smi` (GPU card), `curl` (album covers), `polkit` |
 
 ### 2. Build
 
@@ -142,6 +142,8 @@ super + d
 	papershell dashboard
 super + n
 	papershell notifications
+super + e
+	thunar
 super + ctrl + t
 	papershell theme toggle
 super + ctrl + w
@@ -169,8 +171,14 @@ Most apps ask the desktop portal whether it's light or dark. Under a plain `star
 
 For kitty, add `include theme.conf` to `kitty.conf`.
 
+papershell writes a GTK theme and an icon theme for Paper and for Ink (`papershell-paper` and `papershell-ink` in `~/.local/share/themes` and `~/.local/share/icons`) and switches them along. Thunar, its folders and the icons of files and drives are drawn in the style; other GTK apps keep Adwaita. To open folders in Thunar:
+
+```bash
+xdg-mime default thunar.desktop inode/directory
+```
+
 > [!IMPORTANT]
-> Switching themes **overwrites** `~/.config/gtk-3.0/settings.ini`, `~/.config/gtk-4.0/settings.ini` and `~/.config/kitty/theme.conf`. It also sets bspwm's border colours and the GNOME `color-scheme` and `gtk-theme` preferences. papershell acts as the XSETTINGS manager and polkit agent, so don't run others next to it.
+> Switching themes **overwrites** `~/.config/gtk-3.0/settings.ini`, `~/.config/gtk-4.0/settings.ini` and `~/.config/kitty/theme.conf`. It also sets bspwm's border colours and the GNOME `color-scheme`, `gtk-theme` and `icon-theme` preferences. papershell acts as the XSETTINGS manager and polkit agent, so don't run others next to it.
 
 <br>
 

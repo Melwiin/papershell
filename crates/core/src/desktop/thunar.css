@@ -1,0 +1,341 @@
+/* Thunar in Paper and Ink. Tokens like {{bg}} are filled in from theme.rs.
+   Every rule starts with window.thunar, so that other GTK 3 programs keep Adwaita. */
+
+window.thunar {
+  background-color: {{bg}};
+  color: {{text}};
+  font-family: "Inter", sans-serif;
+  font-size: 13px;
+}
+window.thunar * {
+  border-radius: 0;
+  text-shadow: none;
+  -gtk-icon-shadow: none;
+}
+window.thunar selection {
+  background-color: {{solid_bg}};
+  color: {{solid_fg}};
+}
+
+/* ── Menu bar ────────────────────────────────────────────────────── */
+window.thunar menubar {
+  background: {{bg}};
+  color: {{muted}};
+  border: none;
+  box-shadow: none;
+  padding: 4px 8px 0;
+}
+window.thunar menubar > menuitem {
+  color: {{muted}};
+  padding: 6px 10px;
+  min-height: 16px;
+  font-size: 12px;
+}
+window.thunar menubar > menuitem:hover {
+  color: {{text}};
+  background-color: {{surface}};
+  box-shadow: none;
+}
+
+/* ── Toolbar: where one is, and the way back ─────────────────────── */
+window.thunar toolbar {
+  background: {{bg}};
+  border: none;
+  border-bottom: 1px solid {{line}};
+  box-shadow: none;
+  padding: 6px 10px 10px;
+}
+window.thunar button {
+  background: none;
+  border: 1px solid transparent;
+  box-shadow: none;
+  color: {{text}};
+  outline-color: {{text}};
+  outline-offset: -3px;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+window.thunar toolbar button {
+  padding: 6px;
+  min-width: 20px;
+  min-height: 20px;
+  color: {{muted}};
+}
+window.thunar toolbar button:hover {
+  background-color: {{surface}};
+  color: {{text}};
+}
+window.thunar toolbar button:active,
+window.thunar toolbar button:checked {
+  background-color: {{solid_bg}};
+  color: {{solid_fg}};
+}
+window.thunar toolbar button:disabled {
+  color: {{line}};
+}
+
+/* The path, hairlines between its parts */
+window.thunar .path-bar {
+  border: 1px solid {{line}};
+}
+window.thunar .path-bar .path-bar-button {
+  border: none;
+  border-right: 1px solid {{line}};
+  border-radius: 0;
+  margin: 0;
+  padding: 5px 12px;
+  color: {{muted}};
+}
+window.thunar .path-bar-button label {
+  font-weight: normal;
+}
+window.thunar .path-bar .path-bar-button:hover {
+  background-color: {{surface}};
+  color: {{text}};
+}
+window.thunar .path-bar .path-bar-button:checked {
+  background-color: {{solid_bg}};
+  border-color: {{solid_bg}};
+  color: {{solid_fg}};
+}
+
+window.thunar entry {
+  background-color: {{bg}};
+  border: 1px solid {{line}};
+  box-shadow: none;
+  color: {{text}};
+  caret-color: {{text}};
+  padding: 5px 10px;
+  min-height: 20px;
+}
+window.thunar entry:focus {
+  border-color: {{text}};
+}
+window.thunar entry image {
+  color: {{muted}};
+}
+window.thunar entry progress {
+  border: none;
+  background-color: {{text}};
+}
+
+/* ── Places ──────────────────────────────────────────────────────── */
+window.thunar paned > separator {
+  background-color: {{line}};
+  background-image: none;
+  min-width: 1px;
+  min-height: 1px;
+}
+window.thunar scrolledwindow.frame,
+window.thunar scrolledwindow.sidebar,
+window.thunar .frame {
+  border: none;
+  box-shadow: none;
+  background-color: {{bg}};
+}
+window.thunar .sidebar treeview.view {
+  background-color: {{bg}};
+  color: {{text}};
+  padding: 4px 0;
+}
+window.thunar .sidebar treeview.view:hover {
+  background-color: {{surface}};
+}
+/* Thunar tints icons with the background color, so that stays white and an image
+   is what one sees. Without the focus it takes the color for :active. */
+window.thunar .sidebar treeview.view:active,
+window.thunar .standard-view .view:active {
+  background-color: #fff;
+  background-image: image({{bg}});
+}
+window.thunar .sidebar treeview.view:selected,
+window.thunar .sidebar treeview.view:selected:focus {
+  background-color: #fff;
+  background-image: image({{surface}});
+  color: {{text}};
+  box-shadow: inset 3px 0 {{text}};
+}
+
+/* ── Files ───────────────────────────────────────────────────────── */
+window.thunar .standard-view,
+window.thunar .standard-view .view {
+  background-color: {{bg}};
+  color: {{text}};
+}
+window.thunar .standard-view .view:hover {
+  background-color: {{surface}};
+}
+window.thunar .standard-view .view:selected,
+window.thunar .standard-view .view:selected:focus {
+  background-color: #fff;
+  background-image: image({{solid_bg}});
+  color: {{solid_fg}};
+  border-radius: 0;
+  outline: none;
+}
+/* In a list the icon is in the row, so the row stays pale. */
+window.thunar .standard-view treeview.view:selected,
+window.thunar .standard-view treeview.view:selected:focus {
+  background-image: image({{surface}});
+  color: {{text}};
+}
+window.thunar .split-view-inactive-pane,
+window.thunar .split-view-inactive-pane .view {
+  background-color: {{surface}};
+}
+window.thunar rubberband,
+window.thunar .rubberband {
+  background-color: alpha({{text}}, 0.08);
+  border: 1px solid {{text}};
+}
+window.thunar treeview header button {
+  border: none;
+  border-bottom: 1px solid {{line}};
+  border-right: 1px solid {{line}};
+  background-color: {{bg}};
+  color: {{muted}};
+  padding: 6px 10px;
+  font-weight: normal;
+  font-size: 12px;
+}
+window.thunar treeview header button:hover {
+  color: {{text}};
+}
+
+/* ── Tabs ────────────────────────────────────────────────────────── */
+window.thunar notebook > header {
+  background: {{bg}};
+  border: none;
+  border-bottom: 1px solid {{line}};
+  padding: 0;
+}
+window.thunar notebook > header > tabs {
+  margin: 0;
+}
+window.thunar notebook > header tab {
+  background: none;
+  border: none;
+  border-right: 1px solid {{line}};
+  box-shadow: none;
+  color: {{muted}};
+  padding: 6px 14px;
+  margin: 0;
+  min-height: 20px;
+}
+window.thunar notebook > header tab:checked {
+  color: {{text}};
+  box-shadow: inset 0 -2px {{text}};
+}
+window.thunar notebook > header tab button {
+  padding: 0;
+  min-width: 18px;
+  min-height: 18px;
+}
+
+/* ── Below the files, and beside them ────────────────────────────── */
+window.thunar statusbar {
+  background-color: {{bg}};
+  border-top: 1px solid {{line}};
+  color: {{muted}};
+  margin: 0 -10px;
+  padding: 2px 16px;
+  font-size: 12px;
+}
+window.thunar statusbar frame > border {
+  border: none;
+}
+window.thunar .preview-pane viewport {
+  background-color: {{bg}};
+}
+window.thunar infobar,
+window.thunar infobar box {
+  background-color: {{surface}};
+  border: none;
+  color: {{text}};
+}
+window.thunar infobar button {
+  border: 1px solid {{text}};
+  padding: 4px 12px;
+}
+window.thunar infobar button:hover {
+  background-color: {{solid_bg}};
+  color: {{solid_fg}};
+}
+
+/* ── Scrollbars ──────────────────────────────────────────────────── */
+window.thunar scrollbar {
+  background: none;
+  border: none;
+}
+window.thunar scrollbar trough {
+  background: none;
+  border: none;
+}
+window.thunar scrollbar slider {
+  background-color: {{line}};
+  border: none;
+  margin: 2px;
+}
+window.thunar scrollbar slider:hover,
+window.thunar scrollbar slider:active {
+  background-color: {{text}};
+}
+window.thunar undershoot,
+window.thunar overshoot {
+  background: none;
+  border: none;
+  box-shadow: none;
+}
+
+/* ── Menus ───────────────────────────────────────────────────────── */
+window.thunar menu {
+  background-color: {{bg}};
+  border: 1px solid {{text}};
+  box-shadow: none;
+  color: {{text}};
+  padding: 6px 0;
+}
+window.thunar menu menuitem {
+  color: {{text}};
+  padding: 6px 14px;
+  min-height: 18px;
+}
+window.thunar menu menuitem:hover:not(:disabled) {
+  background-color: {{solid_bg}};
+  color: {{solid_fg}};
+}
+window.thunar menu menuitem:disabled {
+  color: {{muted}};
+}
+window.thunar menu menuitem accelerator {
+  color: {{muted}};
+}
+window.thunar menu menuitem:hover accelerator {
+  color: {{solid_fg}};
+}
+window.thunar menu separator {
+  background-color: {{line}};
+  margin: 6px 0;
+  min-height: 1px;
+}
+window.thunar menu check,
+window.thunar menu radio {
+  background: none;
+  border: 1px solid {{muted}};
+  box-shadow: none;
+  color: {{text}};
+}
+window.thunar menu check:checked,
+window.thunar menu radio:checked {
+  background-color: {{text}};
+  border-color: {{text}};
+  color: {{bg}};
+}
+window.thunar menu menuitem:hover check,
+window.thunar menu menuitem:hover radio {
+  border-color: {{solid_fg}};
+}
+window.thunar menu menuitem:hover check:checked,
+window.thunar menu menuitem:hover radio:checked {
+  background-color: {{solid_fg}};
+  color: {{solid_bg}};
+}

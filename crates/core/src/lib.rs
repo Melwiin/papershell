@@ -5,6 +5,7 @@ pub mod bluetooth;
 pub mod bus;
 pub mod config;
 pub mod controller;
+pub mod desktop;
 pub mod displays;
 pub mod hotreload;
 pub mod icon;

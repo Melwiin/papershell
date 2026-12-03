@@ -113,11 +113,11 @@ impl XSettings {
     }
 }
 
-/// Settings for a theme: GTK theme, icons, cursor.
-pub fn for_theme(dark: bool, cursor_theme: &str, cursor_size: i32) -> Vec<(&'static str, Value)> {
+/// Settings for a theme: GTK theme and icons, which share a name, and the cursor.
+pub fn for_theme(theme: &str, cursor_theme: &str, cursor_size: i32) -> Vec<(&'static str, Value)> {
     vec![
-        ("Net/ThemeName", Value::Str(if dark { "Adwaita-dark" } else { "Adwaita" }.into())),
-        ("Net/IconThemeName", Value::Str("Adwaita".into())),
+        ("Net/ThemeName", Value::Str(theme.into())),
+        ("Net/IconThemeName", Value::Str(theme.into())),
         ("Gtk/CursorThemeName", Value::Str(cursor_theme.into())),
         ("Gtk/CursorThemeSize", Value::Int(cursor_size)),
     ]

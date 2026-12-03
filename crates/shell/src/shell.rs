@@ -1031,7 +1031,7 @@ impl Shell {
         self.dashboard.set_theme(t);
         theme::apply_external(t);
         if let Some(x) = self.xsettings.borrow_mut().as_mut() {
-            if let Err(e) = x.publish(&crate::xsettings::for_theme(t.palette().dark, theme::CURSOR_THEME, theme::CURSOR_SIZE)) {
+            if let Err(e) = x.publish(&crate::xsettings::for_theme(papershell_core::desktop::name(t), theme::CURSOR_THEME, theme::CURSOR_SIZE)) {
                 eprintln!("papershell: xsettings: {e}");
             }
         }
