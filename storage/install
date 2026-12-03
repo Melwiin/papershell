@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Set up mounting drives at startup: sudo storage/install
+#
+# Needs the helper built (cargo build --release) and udisks. Undo: storage/uninstall.
+# /etc/fstab isn't touched, and nothing waits for a drive when the computer starts.
+set -euo pipefail
+
+here=$(cd "$(dirname "$0")" && pwd)
+helper=$here/../target/release/papershell-drives
+lib=/usr/local/lib/papershell
+unit=/etc/systemd/system/papershell-drives.service
+policy=/usr/share/polkit-1/actions/dev.papershell.drives.policy
+
+die() { echo "storage/install: $*" >&2; exit 1; }
+
+[ "$EUID" -eq 0 ] || die "run it with sudo"
+[ -x "$helper" ] || die "build it first: cargo build --release"
+[ -e /usr/lib/systemd/system/udisks2.service ] || die "install udisks first: sudo pacman -S udisks2"
+
+# From here on, anything that goes wrong takes it all back.
+trap 'echo; echo "That did not work. Taking it back."; trap - ERR; "$here/uninstall"; exit 1' ERR
+
+echo "── Files"
+install -d -m 755 "$lib" /etc/papershell
+install -m 755 "$helper" "$lib/.drives.new" && mv "$lib/.drives.new" "$lib/papershell-drives"
+install -m 644 "$here/papershell-drives.service" "$unit"
+install -m 644 "$here/dev.papershell.drives.policy" "$policy"
+
+echo "── Switching it on"
+systemctl daemon-reload
+systemctl enable papershell-drives.service
+
+echo "── Check"
+bad=0
+check() { if "${@:2}" > /dev/null 2>&1; then echo "   ok    $1"; else echo "   BAD   $1"; bad=1; fi; }
+complete() { ! ldd "$lib/papershell-drives" | grep -q 'not found'; }
+no_one_waits() { ! grep -qE '^(Before|RequiredBy|Type=oneshot)' "$unit"; }
+check "helper starts" "$lib/papershell-drives" check
+check "helper has all its libraries" complete
+check "helper belongs to root" test "$(stat -c %u:%a "$lib/papershell-drives")" = 0:755
+check "service is fine" systemd-analyze verify "$unit"
+check "nothing waits for the service" no_one_waits
+check "switched on" test -L /etc/systemd/system/graphical.target.wants/papershell-drives.service
+check "password prompt" test -s "$policy"
+check "/etc/fstab knows nothing of it" bash -c '! grep -q papershell /etc/fstab'
+
+if [ "$bad" -ne 0 ]; then
+    echo
+    echo "Something isn't right. Taking it back."
+    trap - ERR
+    "$here/uninstall"
+    exit 1
+fi
+echo
+echo "Done. Choose the drives in Settings → Storage."
+command -v ntfs-3g.probe > /dev/null || echo "Without ntfs-3g, NTFS drives are only mounted to read: sudo pacman -S ntfs-3g"

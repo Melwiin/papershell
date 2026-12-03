@@ -4,6 +4,7 @@
 //! ask for. It never writes to a drive itself.
 
 pub mod model;
+pub mod startup;
 
 use std::cell::RefCell;
 use std::collections::HashMap;

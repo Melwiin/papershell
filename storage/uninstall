@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# No more mounting at startup: sudo storage/uninstall
+# Drives that are mounted stay so; the list of drives is removed.
+set -euo pipefail
+
+[ "$EUID" -eq 0 ] || { echo "storage/uninstall: run it with sudo" >&2; exit 1; }
+
+systemctl disable papershell-drives.service || true
+rm -f /etc/systemd/system/papershell-drives.service
+rm -f /usr/share/polkit-1/actions/dev.papershell.drives.policy
+rm -f /usr/local/lib/papershell/papershell-drives /usr/local/lib/papershell/.drives.new
+rm -f /etc/papershell/drives.toml
+rmdir --ignore-fail-on-non-empty /usr/local/lib/papershell /etc/papershell 2> /dev/null || true
+systemctl daemon-reload
+echo
+echo "Drives aren't mounted at startup any more."

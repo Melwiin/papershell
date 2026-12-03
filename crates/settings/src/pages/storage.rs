@@ -6,12 +6,13 @@ use std::rc::{Rc, Weak};
 
 use gtk::{glib, prelude::*};
 use papershell_core::storage::model::size;
+use papershell_core::storage::startup::{self, List, Outcome, Report, Want};
 use papershell_core::storage::{self, Busy, Drive, Health, Space, State, Storage, Volume};
 
 use super::Page;
 use crate::app::App;
 use crate::live::Live;
-use crate::widgets::{button, mono, row, section, text, toggle};
+use crate::widgets::{button, choices, mono, row, section, segmented, text, toggle};
 
 /// Cells of the line that shows how full a volume is.
 const CELLS: usize = 40;
@@ -24,6 +25,10 @@ pub struct Model {
     space: RefCell<HashMap<String, Space>>,
     show_system: Cell<bool>,
     watching: Cell<bool>,
+    /// Counts changes of the list, so the switches show what really is.
+    changes: Cell<u32>,
+    /// Being changed.
+    changing: RefCell<Option<String>>,
     /// Drives the page was built for.
     built: RefCell<Vec<String>>,
 }
@@ -88,6 +93,8 @@ fn watch(app: &Rc<App>) {
             return glib::ControlFlow::Break;
         }
         measure(&a, &a.storage.state());
+        // The files about mounting at startup may be new.
+        a.storage.live.refresh();
         glib::ControlFlow::Continue
     });
 }
@@ -148,7 +155,17 @@ pub fn build(app: &Rc<App>) -> Vec<gtk::Box> {
                         |m, d, st| {
                             let space: Vec<_> = d.volumes.iter().map(|v| v.mounted().and_then(|x| m.space.borrow().get(&x.at).copied())).collect();
                             let shown: Vec<_> = space.iter().map(|s| s.map(|s| (s.total, size(s.free)))).collect();
-                            format!("{:?} {:?} {} {shown:?}", d.volumes, st.failed, m.show_system.get())
+                            let (list, report) = (List::load(&startup::list_path()), Report::load(&startup::report_path()));
+                            let at_start: Vec<_> = d.volumes.iter().map(|v| (list.as_ref().map(|l| l.want(&v.uuid)), report.of(&v.uuid))).collect();
+                            format!(
+                                "{:?} {:?} {} {shown:?} {at_start:?} {} {} {:?}",
+                                d.volumes,
+                                st.failed,
+                                m.show_system.get(),
+                                startup::helper_path().exists(),
+                                m.changes.get(),
+                                m.changing.borrow()
+                            )
                         },
                         volumes,
                     ),
@@ -163,6 +180,16 @@ pub fn build(app: &Rc<App>) -> Vec<gtk::Box> {
             a.storage.live.refresh();
         }
     });
+    if !startup::helper_path().exists() {
+        out.push(section(
+            "MOUNT AT STARTUP",
+            &[row(
+                "Has to be set up once",
+                "In a terminal, in papershell's folder: sudo storage/install. Then each drive gets a switch here.",
+                &text("", "set-desc"),
+            )],
+        ));
+    }
     out.push(section(
         "THIS PAGE",
         &[row("Show system partitions", "What Linux and Windows need to start and run. Nothing can be changed there.", &t)],
@@ -231,7 +258,93 @@ fn volumes(app: &Rc<App>, d: &Drive, st: &State, b: &gtk::Box) {
     let all = app.storage.show_system.get();
     for v in d.volumes.iter().filter(|v| all || v.system.is_none()) {
         b.append(&volume(app, v, st));
+        if v.system.is_none() && v.mountable && startup::uuid_ok(&v.uuid) && startup::helper_path().exists() {
+            b.append(&at_startup(app, v));
+        }
     }
+}
+
+/// Off, to read only, or on.
+fn at_startup(app: &Rc<App>, v: &Volume) -> gtk::Widget {
+    let list = List::load(&startup::list_path());
+    let want = list.as_ref().map(|l| l.want(&v.uuid)).unwrap_or(Want::Off);
+    let report = Report::load(&startup::report_path());
+    let about = match (&list, report.of(&v.uuid)) {
+        (Err(_), _) => "The list of drives can't be read.".to_owned(),
+        (Ok(_), _) if want == Want::Off && v.windows => "Windows' own partition is only mounted to read.".into(),
+        (Ok(_), Some(o)) if want != Want::Off => said(o),
+        _ if want == Want::Off => String::new(),
+        _ => "From the next start on.".into(),
+    };
+    let mut options = vec![("off", "OFF"), ("ro", "READ-ONLY")];
+    if !v.windows {
+        options.push(("rw", "ON"));
+    }
+    let (weak, uuid) = (Rc::downgrade(app), v.uuid.clone());
+    let pick = segmented(&choices(&options), want.word(), move |w| {
+        if let (Some(a), Some(w)) = (weak.upgrade(), Want::parse(w)) {
+            choose(&a, &uuid, w);
+        }
+    });
+    pick.set_sensitive(list.is_ok() && app.storage.changing.borrow().is_none());
+    let r = row("Mount at startup", &about, &pick);
+    r.add_css_class("set-sub");
+    r
+}
+
+/// How the last start went, in words.
+fn said(o: &Outcome) -> String {
+    use startup::Result as Went;
+    match o.result {
+        Went::Mounted => "Mounted at the last start.".into(),
+        Went::ReadOnly => format!("Only to read: {}", lower(&o.why)),
+        Went::Failed => format!("Didn't work: {}", lower(&o.why)),
+        Went::Missing => "It wasn't connected at the last start.".into(),
+        Went::Late => "It took too long at the last start and was left alone.".into(),
+    }
+}
+
+/// For the middle of a sentence; names keep their capitals.
+fn lower(s: &str) -> String {
+    let mut c = s.chars();
+    match c.next() {
+        Some(f) if !s.starts_with("Windows") => f.to_lowercase().chain(c).collect(),
+        _ => s.to_owned(),
+    }
+}
+
+fn choose(app: &Rc<App>, uuid: &str, want: Want) {
+    let m = &app.storage;
+    *m.changing.borrow_mut() = Some(uuid.to_owned());
+    m.live.refresh();
+    let helper = startup::helper_path();
+    // (Tests bring their own, which needs no password.)
+    let mut argv: Vec<std::ffi::OsString> = match std::env::var_os("PAPERSHELL_DRIVES") {
+        Some(_) => Vec::new(),
+        None => vec!["pkexec".into()],
+    };
+    argv.extend([helper.into(), "set".into(), uuid.into(), want.word().into()]);
+    let weak = Rc::downgrade(app);
+    glib::spawn_future_local(async move {
+        let argv: Vec<&std::ffi::OsStr> = argv.iter().map(|a| a.as_os_str()).collect();
+        let flags = gtk::gio::SubprocessFlags::STDERR_PIPE | gtk::gio::SubprocessFlags::STDOUT_SILENCE;
+        let (code, text) = match gtk::gio::Subprocess::newv(&argv, flags) {
+            Ok(p) => {
+                let err = p.communicate_utf8_future(None).await.ok().and_then(|(_, e)| e).unwrap_or_default();
+                (if p.has_exited() { p.exit_status() } else { -1 }, err.to_string())
+            }
+            Err(e) => (-1, e.to_string()),
+        };
+        let Some(a) = weak.upgrade() else { return };
+        a.storage.changing.take();
+        a.storage.changes.set(a.storage.changes.get() + 1);
+        // 126: dismissed at the password.
+        if code != 0 && code != 126 {
+            let why = text.trim().trim_start_matches("papershell-drives: ");
+            a.complain(&format!("That couldn't be changed: {}", if why.is_empty() { "no permission" } else { why }));
+        }
+        a.storage.live.refresh();
+    });
 }
 
 fn describe(v: &Volume) -> String {
@@ -328,6 +441,22 @@ fn volume(app: &Rc<App>, v: &Volume, st: &State) -> gtk::Widget {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn outcomes() {
+        let o = |result, why: &str| Outcome {
+            uuid: String::new(),
+            name: String::new(),
+            result,
+            why: why.into(),
+            at: String::new(),
+            hibernated: false,
+            damaged: false,
+        };
+        use startup::Result as Went;
+        assert_eq!(said(&o(Went::ReadOnly, "It wasn't shut down cleanly.")), "Only to read: it wasn't shut down cleanly.");
+        assert_eq!(said(&o(Went::Failed, "Windows is hibernated. x")), "Didn't work: Windows is hibernated. x");
+    }
 
     #[test]
     fn conditions() {

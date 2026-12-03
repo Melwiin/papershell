@@ -14,7 +14,9 @@ if [ -e "$unit" ] && grep -q papershell "$unit"; then
 fi
 rm -f /etc/lightdm/lightdm.conf.d/50-papershell.conf
 rm -f /usr/share/xgreeters/papershell-greeter.desktop /usr/share/xsessions/papershell.desktop
-rm -rf /usr/local/lib/papershell
+rm -f /usr/local/lib/papershell/papershell-greeter /usr/local/lib/papershell/session /usr/local/lib/papershell/.greeter.new
+# (Others may have something there.)
+rmdir --ignore-fail-on-non-empty /usr/local/lib/papershell 2> /dev/null || true
 if [ -f "$fallback.by-papershell-login" ]; then
     rm -f "$fallback" "$fallback.by-papershell-login"
 elif [ -f "$fallback" ]; then

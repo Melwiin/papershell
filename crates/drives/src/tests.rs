@@ -1,0 +1,181 @@
+//! Against a stand-in udisks on a private bus; nothing here needs root, or a drive.
+
+#[path = "../../core/fake/udisks.rs"]
+#[allow(dead_code, unused_imports)]
+mod udisks;
+
+use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use gtk::glib;
+use papershell_core::storage::startup::{Entry, List, Report, Result as Went, Want};
+use udisks::{Bus, FakeUdisks, sample};
+
+use super::mount::{self, Ntfs, Tools};
+use super::{Files, asked_by, mount_all, set};
+
+/// A probe that ends like this.
+fn probe(dir: &std::path::Path, what: &str) -> PathBuf {
+    let p = dir.join("probe");
+    let _ = std::fs::remove_file(&p);
+    std::fs::write(&p, format!("#!/bin/sh\n{what}\n")).unwrap();
+    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    p
+}
+
+#[test]
+fn codes_and_people() {
+    assert_eq!([0, 14, 15, 13, 19].map(|c| Ntfs::read(Some(c))), [Ntfs::Fine, Ntfs::Hibernated, Ntfs::Unclean, Ntfs::Damaged, Ntfs::Unknown]);
+    assert_eq!(Ntfs::read(None), Ntfs::Unknown);
+    let p = "root:x:0:0::/root:/bin/sh\nme:x:1000:1000::/home/me:/bin/sh\n";
+    assert_eq!(asked_by(Some("1000".into()), p).as_deref(), Some("me"));
+    assert_eq!([asked_by(Some("0".into()), p), asked_by(Some("1001".into()), p), asked_by(Some("x".into()), p), asked_by(None, p)], [None, None, None, None]);
+}
+
+/// The stand-in answers on its own thread; ours is blocked while it waits.
+#[test]
+fn mounting() {
+    let dir = std::env::temp_dir().join(format!("papershell-drives-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let bus = Bus::start();
+    let conn = bus.connect();
+    let d = dir.clone();
+    type Job = Box<dyn FnOnce(&std::rc::Rc<FakeUdisks>) + Send>;
+    let (jobs, todo) = std::sync::mpsc::channel::<Job>();
+    let (ready, go) = std::sync::mpsc::channel();
+    let thread = std::thread::spawn(move || {
+        let ctx = glib::MainContext::new();
+        ctx.with_thread_default(|| {
+            let f = FakeUdisks::start(&conn, &d);
+            let s = sample(&f);
+            ready.send([s.data, s.games, s.windows, s.root]).unwrap();
+            loop {
+                match todo.try_recv() {
+                    Ok(job) => job(&f),
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => return,
+                    Err(_) => {}
+                }
+                while ctx.iteration(false) {}
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        })
+        .unwrap();
+    });
+    let [data, games, _windows, _root] = go.recv().unwrap();
+    // Do something over there, and wait for it.
+    let over = |job: Box<dyn FnOnce(&std::rc::Rc<FakeUdisks>) + Send>| {
+        let (a, b) = std::sync::mpsc::channel();
+        jobs.send(Box::new(move |f| {
+            job(f);
+            a.send(()).unwrap();
+        }))
+        .unwrap();
+        b.recv().unwrap();
+    };
+    let reset = |data: String, games: String| {
+        over(Box::new(move |f| {
+            for p in [data, games] {
+                f.unmount_quietly(&p);
+                f.fixed(&p);
+            }
+            f.mounted.borrow_mut().clear();
+        }))
+    };
+    let tools = |p: PathBuf| Tools { conn: bus.connect(), probe: p, appear: Duration::from_millis(300), limit: 3000 };
+    let e = |uuid: &str, ro: bool| Entry { uuid: uuid.into(), name: uuid.into(), user: "me".into(), read_only: ro };
+    let fine = probe(&dir, "exit 0");
+
+    // The stand-in: sda3 is Big2 (NTFS), nvme0n1p1 Games (ext4), sdc2 Windows.
+    let t = tools(fine.clone());
+    let o = mount::one(&t, &e("uuid-sda3", false));
+    assert_eq!((o.result, o.why.as_str()), (Went::Mounted, ""));
+    assert!(o.at.ends_with("/run/media/me/Big2"));
+    assert_eq!(mount::one(&t, &e("uuid-sda3", false)).result, Went::Mounted, "already there");
+    assert_eq!(mount::one(&t, &e("uuid-sdc2", true)).result, Went::Mounted, "to read, as wanted");
+    assert_eq!(mount::one(&t, &e("uuid-nope", false)).result, Went::Missing);
+    // Never the system, whoever wrote the list.
+    for (uuid, why) in [("uuid-sdd2", "part of the system"), ("uuid-sdc3", "part of the system"), ("uuid-sdd3", "part of the system")] {
+        let o = mount::one(&t, &e(uuid, false));
+        assert!(o.result != Went::ReadOnly && (o.result == Went::Failed && o.why.contains(why) || !o.at.is_empty()), "{uuid}: {o:?}");
+    }
+    let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let a = asked.clone();
+    over(Box::new(move |f| *a.lock().unwrap() = f.users.borrow().clone()));
+    assert!(asked.lock().unwrap().iter().all(|u| u == "me"), "on the user's behalf");
+
+    // What speaks against writing: to read only, with the reason. udisks isn't asked to write.
+    for (what, hibernated, damaged) in [("exit 14", true, false), ("exit 15", false, true), ("exit 13", false, true), ("exit 18", false, false), ("sleep 20", false, false)] {
+        reset(data.clone(), games.clone());
+        let mut t = tools(probe(&dir, what));
+        t.limit = 700;
+        let o = mount::one(&t, &e("uuid-sda3", false));
+        assert_eq!((o.result, o.hibernated, o.damaged), (Went::ReadOnly, hibernated, damaged), "{what}");
+        assert!(!o.why.is_empty());
+        let how = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let h = how.clone();
+        over(Box::new(move |f| *h.lock().unwrap() = f.mounted.borrow().clone()));
+        assert!(how.lock().unwrap().iter().all(|(_, o)| o == "ro"), "{what}");
+    }
+    reset(data.clone(), games.clone());
+    let o = mount::one(&tools(dir.join("no such program")), &e("uuid-sda3", false));
+    assert_eq!((o.result, o.why.as_str()), (Went::ReadOnly, "Its state couldn't be checked."));
+
+    // The kernel refuses, though the probe was happy.
+    let t = tools(probe(&dir, "exit 0"));
+    reset(data.clone(), games.clone());
+    let p = data.clone();
+    over(Box::new(move |f| f.broken(&p, "Failed", "volume is dirty and \"force\" flag is not set!")));
+    let o = mount::one(&t, &e("uuid-sda3", false));
+    assert_eq!((o.result, o.why.as_str(), o.damaged), (Went::ReadOnly, "It wasn't shut down cleanly.", true));
+    // Not even to read.
+    let p = data.clone();
+    over(Box::new(move |f| f.dead(&p)));
+    reset(data.clone(), games.clone());
+    let p = data.clone();
+    over(Box::new(move |f| f.dead(&p)));
+    let o = mount::one(&t, &e("uuid-sda3", false));
+    assert_eq!((o.result, o.at.as_str()), (Went::Failed, ""));
+
+    // One hangs forever: the others are done, and it's left alone in time.
+    reset(data.clone(), games.clone());
+    let p = data.clone();
+    over(Box::new(move |f| f.hang(&p)));
+    let files = Files { list: dir.join("etc/drives.toml"), report: dir.join("run/drives.json") };
+    let mut l = List::default();
+    l.drives = vec![e("uuid-sda3", false), e("uuid-nvme0n1p1", false)];
+    super::write(&files.list, &l.text()).unwrap();
+    let mut slow = t.clone();
+    slow.limit = 60_000;
+    let began = Instant::now();
+    let r = mount_all(&slow, &files, Duration::from_millis(1500)).unwrap();
+    assert!(began.elapsed() < Duration::from_secs(4));
+    assert_eq!([r.drives[0].result, r.drives[1].result], [Went::Late, Went::Mounted]);
+    assert_eq!(Report::load(&files.report), r);
+    assert_eq!(std::fs::metadata(&files.report).unwrap().permissions().mode() & 0o777, 0o644);
+    // Nothing on the list, no list, a broken list.
+    std::fs::remove_file(&files.list).unwrap();
+    assert!(mount_all(&t, &files, Duration::from_secs(1)).unwrap().drives.is_empty());
+    std::fs::write(&files.list, "[[drive]\n").unwrap();
+    assert!(mount_all(&t, &files, Duration::from_secs(1)).is_err());
+    std::fs::remove_file(&files.list).unwrap();
+
+    // Changing the list: mounted at once, for who asked; nothing silly gets in.
+    let p = data.clone();
+    over(Box::new(move |f| f.unhang(&p)));
+    reset(data.clone(), games.clone());
+    set(&t, &files, "me", "uuid-sda3", Want::On).unwrap();
+    let l = List::load(&files.list).unwrap();
+    assert_eq!((l.want("uuid-sda3"), l.drives[0].user.as_str(), l.drives[0].name.as_str()), (Want::On, "me", "Big2"));
+    assert_eq!(Report::load(&files.report).of("uuid-sda3").unwrap().result, Went::Mounted);
+    for (uuid, want) in [("uuid-sdd2", Want::On), ("uuid-sdc2", Want::On), ("../x", Want::On), ("uuid-none", Want::ReadOnly)] {
+        assert!(set(&t, &files, "me", uuid, want).is_err(), "{uuid}");
+    }
+    assert_eq!(List::load(&files.list).unwrap(), l);
+    set(&t, &files, "me", "uuid-sda3", Want::Off).unwrap();
+    assert!(List::load(&files.list).unwrap().drives.is_empty() && Report::load(&files.report).drives.is_empty());
+
+    drop(jobs);
+    thread.join().unwrap();
+    let _ = std::fs::remove_dir_all(dir);
+}

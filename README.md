@@ -207,8 +207,10 @@ crates/core       config, palette and stylesheet, saved state, wallpaper index
 crates/shell      the shell: one process, no toolkit other than GTK
 crates/settings   the settings app
 crates/greeter    the login screen
+crates/drives     mounts the chosen drives at startup
 plymouth          the boot splash
 login             setting up the login screen
+storage           setting up drives at startup
 docs/art          these pictures, drawn by generate.py from the palette in theme.rs
 ```
 

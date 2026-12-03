@@ -40,6 +40,11 @@ pub struct FakeUdisks {
     broken: RefCell<HashMap<String, (String, String)>>,
     /// Mounted with these options: path and options.
     pub mounted: RefCell<Vec<(String, String)>>,
+    /// Who they were mounted for.
+    pub users: RefCell<Vec<String>>,
+    /// Can't even be read; don't answer.
+    dead: RefCell<Vec<String>>,
+    hanging: RefCell<Vec<String>>,
     /// Where files stand in for drives.
     pub dir: std::path::PathBuf,
     pub checks: RefCell<Vec<(String, bool)>>,
@@ -84,6 +89,9 @@ impl FakeUdisks {
             service: Service::new(conn, ROOT),
             broken: RefCell::default(),
             mounted: RefCell::default(),
+            users: RefCell::default(),
+            dead: RefCell::default(),
+            hanging: RefCell::default(),
             dir: dir.to_owned(),
             checks: RefCell::default(),
         });
@@ -186,6 +194,24 @@ impl FakeUdisks {
         self.broken.borrow_mut().remove(path);
     }
 
+    pub fn dead(&self, path: &str) {
+        self.dead.borrow_mut().push(path.into());
+    }
+
+    pub fn hang(&self, path: &str) {
+        self.hanging.borrow_mut().push(path.into());
+    }
+
+    pub fn unhang(&self, path: &str) {
+        self.hanging.borrow_mut().retain(|p| p != path);
+        self.dead.borrow_mut().retain(|p| p != path);
+    }
+
+    pub fn unmount_quietly(&self, path: &str) {
+        std::fs::write(self.mountinfo(), "").expect("mountinfo");
+        self.set(path, FILESYSTEM, vec![("MountPoints", points(&[]))]);
+    }
+
     fn export(self: &Rc<Self>, path: &str, iface: &str) {
         let node = gio::DBusNodeInfo::for_xml(XML).expect("xml");
         let info = node.lookup_interface(iface).expect(iface);
@@ -222,6 +248,17 @@ impl FakeUdisks {
                 glib::spawn_future_local(async move {
                     glib::timeout_future(Duration::from_millis(200)).await;
                     let how = bus::get::<String>(&options, "options").unwrap_or_default();
+                    if me.hanging.borrow().contains(&path) {
+                        // Never answers.
+                        std::mem::forget(inv);
+                        return;
+                    }
+                    if let Some(u) = bus::get::<String>(&options, "as-user") {
+                        me.users.borrow_mut().push(u);
+                    }
+                    if me.dead.borrow().contains(&path) {
+                        return inv.return_dbus_error("org.freedesktop.UDisks2.Error.Failed", "wrong fs type, bad superblock");
+                    }
                     let bad = me.broken.borrow().get(&path).cloned();
                     // Reading still works.
                     if let Some((name, text)) = bad.filter(|_| how != "ro") {

@@ -482,6 +482,40 @@ fn storage(app: &std::rc::Rc<App>, fake: &std::rc::Rc<udisks::FakeUdisks>) {
     wait_for("Windows", || texts(&row(app, "499 GB volume")).contains("read-only"));
     assert!(fake.mounted.borrow().iter().any(|(p, o)| *p == s.windows && o == "ro"));
     shot(app, "set-storage-2");
+    // At startup: through the helper (a made-up one, which writes the list).
+    assert!(has_row(app, "Has to be set up once"));
+    let dir = fake.dir.clone();
+    let helper = dir.join("papershell-drives");
+    let script = format!(
+        "#!/bin/sh\necho \"$@\" >> {0}/asked\n[ \"$2\" = uuid-sda3 ] && {{ echo 'papershell-drives: no luck' >&2; exit 1; }}\n\
+         [ \"$3\" = off ] && {{ : > {0}/list; exit 0; }}\n\
+         ro=false; [ \"$3\" = ro ] && ro=true\nprintf '[[drive]]\\nuuid = \"%s\"\\nuser = \"me\"\\nread_only = %s\\n' \"$2\" $ro > {0}/list\n\
+         printf '{{\"drives\":[{{\"uuid\":\"%s\",\"name\":\"\",\"result\":\"read-only\",\"why\":\"It was not shut down cleanly.\"}}]}}' \"$2\" > {0}/report\n",
+        dir.display()
+    );
+    std::fs::write(&helper, script).unwrap();
+    std::fs::set_permissions(&helper, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    app.go(Page::About);
+    app.go(Page::Storage);
+    settle();
+    assert!(!has_row(app, "Has to be set up once"));
+    let startup = || find::<gtk::Widget>(&app.window, |w| w.has_css_class("set-sub") && texts(w).starts_with("Mount at startup"));
+    // Windows, Games, Big2, STICK; the system's have none.
+    wait_for("the switches", || startup().len() == 4);
+    let on = |i: usize| find::<gtk::Button>(&startup()[i], |b| b.has_css_class("selected")).iter().map(texts).collect::<String>();
+    assert!(!texts(&startup()[0]).contains("|ON"), "Windows only to read: {}", texts(&startup()[0]));
+    click(&startup()[1], "ON");
+    wait_for("on", || on(1) == "ON" && texts(&startup()[1]).contains("Only to read: it was not shut down cleanly."));
+    shot(app, "set-storage-3");
+    click(&startup()[1], "OFF");
+    wait_for("off", || on(1) == "OFF" && !texts(&startup()[1]).contains("Only to read"));
+    // Refused: said, and the switch goes back.
+    click(&startup()[2], "ON");
+    wait_for("the complaint", || texts(&app.window).contains("couldn't be changed: no luck"));
+    wait_for("back", || on(2) == "OFF");
+    let asked = std::fs::read_to_string(dir.join("asked")).unwrap();
+    assert_eq!(asked, "set uuid-nvme0n1p1 rw\nset uuid-nvme0n1p1 off\nset uuid-sda3 rw\n");
+
     click(&row(app, "Games"), "UNMOUNT");
     wait_for("unmounted", || texts(&row(app, "Games")).contains("Not mounted"));
     // Pulled out: its section goes.
@@ -512,7 +546,12 @@ fn every_control_writes_its_setting() {
     let disks = std::env::temp_dir().join(format!("papershell-settings-storage-{}", std::process::id()));
     let fake_udisks = udisks::FakeUdisks::start(&bus.connect(), &disks);
     // SAFETY: as above.
-    unsafe { std::env::set_var("PAPERSHELL_MOUNTINFO", fake_udisks.mountinfo()) };
+    unsafe {
+        std::env::set_var("PAPERSHELL_MOUNTINFO", fake_udisks.mountinfo());
+        std::env::set_var("PAPERSHELL_DRIVES", disks.join("papershell-drives"));
+        std::env::set_var("PAPERSHELL_DRIVES_LIST", disks.join("list"));
+        std::env::set_var("PAPERSHELL_DRIVES_REPORT", disks.join("report"));
+    }
     // The class, for a window rule while taking pictures.
     glib::set_prgname(Some("papershell-shot"));
     gtk::init().unwrap();

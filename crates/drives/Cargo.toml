@@ -1,0 +1,11 @@
+# Mounts the chosen drives at startup. Runs as root, so it does as little as possible:
+# udisks does the mounting.
+[package]
+name = "papershell-drives"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+papershell-core.workspace = true
+gtk.workspace = true
+serde_json.workspace = true

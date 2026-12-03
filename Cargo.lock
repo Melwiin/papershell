@@ -531,6 +531,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "papershell-drives"
+version = "0.1.0"
+dependencies = [
+ "gtk4",
+ "papershell-core",
+ "serde_json",
+]
+
+[[package]]
 name = "papershell-greeter"
 version = "0.1.0"
 dependencies = [

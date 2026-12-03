@@ -1,0 +1,29 @@
+# Mounts the drives chosen in papershell's settings. Nothing waits for it: it's started
+# and left alone, so a broken or missing drive can't keep the computer from starting.
+# (Not part of multi-user.target: the text login starts without it.)
+[Unit]
+Description=Mount the chosen drives (papershell)
+After=udisks2.service dbus.service
+Wants=udisks2.service
+ConditionPathExists=/etc/papershell/drives.toml
+
+[Service]
+Type=exec
+ExecStart=/usr/local/lib/papershell/papershell-drives mount
+RuntimeMaxSec=90
+TimeoutStopSec=5
+RuntimeDirectory=papershell
+RuntimeDirectoryPreserve=yes
+# It only asks udisks; there's little it needs.
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/run/papershell
+PrivateNetwork=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+
+[Install]
+WantedBy=graphical.target
