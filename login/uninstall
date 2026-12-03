@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Take the login screen back: sudo login/uninstall
+set -euo pipefail
+
+unit=/etc/systemd/system/lightdm.service
+fallback=/etc/kernel/cmdline_fb
+text="systemd.unit=multi-user.target"
+
+[ "$EUID" -eq 0 ] || { echo "login/uninstall: run it with sudo" >&2; exit 1; }
+
+systemctl disable lightdm.service || true
+if [ -e "$unit" ] && grep -q papershell "$unit"; then
+    rm -f "$unit"
+fi
+rm -f /etc/lightdm/lightdm.conf.d/50-papershell.conf
+rm -f /usr/share/xgreeters/papershell-greeter.desktop /usr/share/xsessions/papershell.desktop
+rm -rf /usr/local/lib/papershell
+if [ -f "$fallback.by-papershell-login" ]; then
+    rm -f "$fallback" "$fallback.by-papershell-login"
+elif [ -f "$fallback" ]; then
+    sed -i "s/ $text//" "$fallback"
+fi
+entries=$(bootctl --print-boot-path)/loader/entries
+for e in "$entries"/*-fallback*.conf; do
+    if [ -f "$e" ]; then sed -i "s/ $text//" "$e"; fi
+done
+systemctl daemon-reload
+echo
+echo "The login screen is off. LightDM itself stays; to remove it: sudo pacman -Rns lightdm"

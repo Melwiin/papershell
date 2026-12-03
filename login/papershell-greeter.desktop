@@ -1,0 +1,5 @@
+[Desktop Entry]
+Name=papershell
+Comment=Goes on where the boot splash ends
+Exec=/usr/local/lib/papershell/papershell-greeter
+Type=Application

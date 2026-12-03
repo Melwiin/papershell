@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# Set up the login screen: sudo login/install
+#
+# Needs LightDM, and the greeter built (cargo build --release). Everything can be taken
+# back with login/uninstall. The "fallback" boot entry starts with the text login.
+set -euo pipefail
+
+here=$(cd "$(dirname "$0")" && pwd)
+greeter=$here/../target/release/papershell-greeter
+lib=/usr/local/lib/papershell
+unit=/etc/systemd/system/lightdm.service
+conf=/etc/lightdm/lightdm.conf.d/50-papershell.conf
+fallback=/etc/kernel/cmdline_fb
+text="systemd.unit=multi-user.target"
+
+die() { echo "login/install: $*" >&2; exit 1; }
+
+[ "$EUID" -eq 0 ] || die "run it with sudo"
+command -v lightdm > /dev/null || die "install LightDM first: sudo pacman -S lightdm"
+[ -x "$greeter" ] || die "build it first: cargo build --release"
+[ -s /etc/kernel/cmdline ] || die "/etc/kernel/cmdline is missing: not a kernel-install system?"
+if [ -e "$unit" ] && ! grep -q 'papershell' "$unit"; then
+    die "$unit is there already, and not ours"
+fi
+other=$(readlink /etc/systemd/system/display-manager.service || true)
+case "$other" in
+    "" | */lightdm.service) ;;
+    *) die "another login manager is switched on: $other" ;;
+esac
+
+# From here on, anything that goes wrong takes it all back.
+trap 'echo; echo "That did not work. Taking it back."; trap - ERR; "$here/uninstall"; exit 1' ERR
+
+echo "── Files"
+install -d -m 755 "$lib" /etc/lightdm/lightdm.conf.d /usr/share/xgreeters /usr/share/xsessions
+# (Renamed into place: it may be running.)
+install -m 755 "$greeter" "$lib/.greeter.new" && mv "$lib/.greeter.new" "$lib/papershell-greeter"
+install -m 755 "$here/session" "$lib/session"
+install -m 644 "$here/papershell-greeter.desktop" /usr/share/xgreeters/papershell-greeter.desktop
+install -m 644 "$here/papershell.desktop" /usr/share/xsessions/papershell.desktop
+install -m 644 "$here/50-papershell.conf" "$conf"
+install -m 644 "$here/lightdm.service" "$unit"
+
+echo "── The way back"
+# Boots to the text login. For the kernels there are, and those to come.
+if [ ! -f "$fallback" ]; then
+    tr -s '[:space:]' ' ' < /etc/kernel/cmdline | sed 's/ $//' > "$fallback"
+    touch "$fallback.by-papershell-login"
+fi
+grep -q "$text" "$fallback" || sed -i "s/[[:space:]]*\$/ $text/" "$fallback"
+entries=$(bootctl --print-boot-path)/loader/entries
+for e in "$entries"/*-fallback*.conf; do
+    if [ -f "$e" ] && ! grep -q "$text" "$e"; then sed -i "s/^options.*/& $text/" "$e"; fi
+done
+
+echo "── Switching it on"
+systemctl daemon-reload
+systemctl enable lightdm.service
+
+echo "── Check"
+bad=0
+check() { if "${@:2}" > /dev/null 2>&1; then echo "   ok    $1"; else echo "   BAD   $1"; bad=1; fi; }
+shown=$(lightdm --show-config 2>&1 || true)
+says() { grep -q "$1" <<< "$shown"; }
+complete() { ! ldd "$lib/papershell-greeter" | grep -q 'not found'; }
+text_entry() { grep -lq "$text" "$entries"/*-fallback*.conf; }
+check "login screen starts, as LightDM's user" runuser -u lightdm -- "$lib/papershell-greeter" --check
+check "login screen has all its libraries" complete
+check "LightDM will use it" says 'greeter-session=papershell-greeter'
+check "LightDM will start the desktop" says 'user-session=papershell'
+check "LightDM will use the splash's console" says 'minimum-vt=1$'
+check "desktop session" test -x "$lib/session"
+check "bspwm" command -v bspwm
+check "LightDM's PAM files" test -s /etc/pam.d/lightdm -a -s /etc/pam.d/lightdm-greeter
+check "LightDM's own folders" test -d /var/lib/lightdm -a -d /var/log/lightdm
+check "switched on" test -L /etc/systemd/system/display-manager.service
+check "computer starts graphically" test "$(systemctl get-default)" = graphical.target
+check "fallback boot entry with the text login" text_entry
+
+if [ "$bad" -ne 0 ]; then
+    echo
+    echo "Something isn't right. Taking it back."
+    trap - ERR
+    "$here/uninstall"
+    exit 1
+fi
+echo
+echo "Done. It shows the next time the computer starts; nothing changes until then."
+echo "If you can't log in: Ctrl+Alt+F2 for a text login, or choose the fallback entry"
+echo "in the boot menu. Then run"
+echo "  sudo $here/uninstall"

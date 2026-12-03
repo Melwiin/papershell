@@ -1,0 +1,11 @@
+#!/bin/sh
+# The desktop, as startx would start it: ~/.xinitrc, or bspwm. Started by LightDM.
+for d in "$HOME/.cargo/bin" "$HOME/.local/bin"; do
+    case ":$PATH:" in
+        *":$d:"*) ;;
+        *) [ -d "$d" ] && PATH="$d:$PATH" ;;
+    esac
+done
+export PATH
+[ -r "$HOME/.xinitrc" ] && exec sh "$HOME/.xinitrc"
+exec bspwm

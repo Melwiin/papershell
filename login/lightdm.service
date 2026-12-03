@@ -1,0 +1,23 @@
+# LightDM, taking over from the boot splash. Written by papershell's login/install,
+# in place of /usr/lib/systemd/system/lightdm.service.
+[Unit]
+Description=Light Display Manager
+Documentation=man:lightdm(1)
+Conflicts=getty@tty1.service
+After=getty@tty1.service systemd-user-sessions.service acpid.service plymouth-start.service
+# LightDM ends the splash itself, once its own screen is there.
+Conflicts=plymouth-quit.service
+After=plymouth-quit.service
+# If it can't: end the splash and offer the text login.
+OnFailure=plymouth-quit.service getty@tty1.service
+StartLimitIntervalSec=60
+StartLimitBurst=3
+
+[Service]
+ExecStart=/usr/bin/lightdm
+Restart=always
+IgnoreSIGPIPE=no
+BusName=org.freedesktop.DisplayManager
+
+[Install]
+Alias=display-manager.service
