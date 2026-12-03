@@ -13,8 +13,13 @@ HERE = Path(__file__).resolve().parent
 SCRIPT = (HERE / "papershell.script").read_text()
 RUST = (HERE.parent / "crates/core/src/theme.rs").read_text()
 
-KANJI = {"boot": "起", "shutdown": "休", "reboot": "再", "update": "新"}
-LABEL = {"boot": "STARTING", "shutdown": "SHUTTING DOWN", "reboot": "RESTARTING", "update": "UPDATING", "password": "PASSWORD"}
+KANJI = {"boot": "起", "shutdown": "休", "reboot": "再", "update": "新", "welcome": "迎"}
+LABEL = {
+    "boot": "STARTING", "shutdown": "SHUTTING DOWN", "reboot": "RESTARTING", "update": "UPDATING", "password": "PASSWORD",
+    # Only for the login screen, which goes on where the splash ends.
+    "login": "LOGIN", "check": "CHECKING", "welcome": "WELCOME",
+}
+BUTTONS = {"restart": "RESTART", "poweroff": "SHUT DOWN"}
 
 
 def size(name):
@@ -71,6 +76,9 @@ def theme(slug, title, p):
         # 11 px of JetBrains Mono are 6.6 wide, plus the tracking.
         w = round(len(label) * 9.2 - 0.6)
         png(out / f"label-{name}.png", w, 16, mono(label, text))
+    for name, label in BUTTONS.items():
+        png(out / f"button-{name}.png", round(len(label) * 9.2 - 0.6), 16, mono(label, muted))
+    png(out / "entry-wrong.png", 320, 40, f'<rect x=".5" y=".5" width="319" height="39" fill="{p["bg"]}" stroke="{p["red"]}"/>')
     png(out / "cell.png", 11, 7, f'<rect x=".5" y=".5" width="10" height="6" fill="none" stroke="{line}"/>')
     png(out / "cell-on.png", 11, 7, f'<rect width="11" height="7" fill="{text}"/>')
     png(out / "entry.png", 320, 40, f'<rect x=".5" y=".5" width="319" height="39" fill="{p["bg"]}" stroke="{text}"/>')

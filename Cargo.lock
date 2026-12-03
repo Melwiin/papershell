@@ -531,6 +531,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "papershell-greeter"
+version = "0.1.0"
+dependencies = [
+ "gdk4-x11",
+ "gtk4",
+ "papershell-core",
+ "x11rb",
+]
+
+[[package]]
 name = "papershell-settings"
 version = "0.1.0"
 dependencies = [
