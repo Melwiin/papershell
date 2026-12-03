@@ -2,6 +2,7 @@
 //! Ink, made from the palettes. GTK 3 keeps Adwaita except in the file manager.
 
 pub mod icons;
+pub mod kakejiku;
 pub mod spotify;
 
 use crate::theme::{self, Palette, Theme};
