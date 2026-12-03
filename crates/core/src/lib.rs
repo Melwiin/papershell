@@ -11,6 +11,7 @@ pub mod icon;
 pub mod network;
 pub mod qr;
 pub mod state;
+pub mod storage;
 pub mod theme;
 pub mod util;
 pub mod wallpaper;

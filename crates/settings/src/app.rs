@@ -39,6 +39,7 @@ pub struct App {
     pub controller: pages::controller::Model,
     pub network: pages::network::Model,
     pub bluetooth: pages::bluetooth::Model,
+    pub storage: pages::storage::Model,
     /// Below the page: unsaved changes, or "keep these changes?".
     bar: gtk::Box,
     /// What the bar shows, so it's only rebuilt when that changes.
@@ -165,6 +166,7 @@ impl App {
             controller: pages::controller::Model::new(),
             network: Default::default(),
             bluetooth: Default::default(),
+            storage: Default::default(),
             bar,
             bar_shows: RefCell::default(),
             watchers: RefCell::default(),

@@ -151,6 +151,8 @@ popover.set-pop > contents {
 .set-bars .meter-cell { min-width: 4px; min-height: 6px; margin-right: 2px; }
 .set-secret { color: {{text}}; font-family: "JetBrains Mono", "JetBrainsMono Nerd Font", monospace; font-size: 13px; }
 .set-secret selection { background-color: {{solid_bg}}; color: {{solid_fg}}; }
+.set-more { padding: 0 18px 16px 18px; }
+.set-more .section-title { min-width: 190px; }
 .set-trial { border: 1px solid {{text}}; }
 
 /* ── Workspaces ──────────────────────────────────────────────────── */

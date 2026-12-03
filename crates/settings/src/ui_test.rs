@@ -8,6 +8,9 @@
 #[path = "../../core/fake/bluez.rs"]
 #[allow(dead_code, unused_imports)]
 mod bluez;
+#[path = "../../core/fake/udisks.rs"]
+#[allow(dead_code, unused_imports)]
+mod udisks;
 #[path = "../../core/fake/nm.rs"]
 #[allow(dead_code, unused_imports)]
 mod nm;
@@ -444,6 +447,49 @@ fn bluetooth(app: &std::rc::Rc<App>, fake: &std::rc::Rc<bluez::FakeBluez>) {
     wait_for("off", || has_row(app, "Bluetooth is off") && !has_row(app, "Name"));
 }
 
+fn storage(app: &std::rc::Rc<App>, fake: &std::rc::Rc<udisks::FakeUdisks>) {
+    app.go(Page::Storage);
+    wait_for("looking", || texts(&app.window).contains("drives"));
+    let s = udisks::sample(fake);
+    wait_for("the drives", || has_row(app, "Big2") && has_row(app, "Games") && has_row(app, "STICK"));
+    // By drive, with its health.
+    for t in ["KINGSTON SA400M8240G", "FAILING", "HEALTHY", "7 % worn", "Copy what matters"] {
+        wait_for(t, || texts(&app.window).contains(t));
+    }
+    assert!(texts(&row(app, "Big2")).contains("NTFS · 1.0 TB · Not mounted"));
+    assert!(texts(&row(app, "499 GB volume")).contains("NTFS · Probably Windows"));
+    // The system's own are hidden, and can't be touched.
+    assert!(!has_row(app, "endeavouros"));
+    click(&row(app, "Show system partitions"), "ON");
+    wait_for("them", || has_row(app, "endeavouros"));
+    assert!(texts(&row(app, "endeavouros")).contains("Btrfs") && find::<gtk::Button>(&row(app, "endeavouros"), |_| true).is_empty());
+    assert!(texts(&row(app, "WINBOOT")).contains("Starts the computer"));
+    click(&row(app, "Show system partitions"), "OFF");
+    wait_for("hidden", || !has_row(app, "endeavouros"));
+
+    click(&row(app, "Games"), "MOUNT");
+    wait_for("mounted", || texts(&row(app, "Games")).contains("/run/media/me/Games"));
+    wait_for("its space", || texts(&app.window).contains("FREE OF"));
+    // A damaged one: the reason, and to read it at least.
+    fake.broken(&s.data, "Failed", "volume is dirty and \"force\" flag is not set!");
+    click(&row(app, "Big2"), "MOUNT");
+    wait_for("failure", || texts(&app.window).contains("It wasn't shut down cleanly."));
+    shot(app, "set-storage");
+    click(&row(app, "Big2"), "READ-ONLY");
+    wait_for("to read", || texts(&row(app, "Big2")).contains("read-only"));
+    // Windows offers reading from the start.
+    click(&row(app, "499 GB volume"), "READ-ONLY");
+    wait_for("Windows", || texts(&row(app, "499 GB volume")).contains("read-only"));
+    assert!(fake.mounted.borrow().iter().any(|(p, o)| *p == s.windows && o == "ro"));
+    shot(app, "set-storage-2");
+    click(&row(app, "Games"), "UNMOUNT");
+    wait_for("unmounted", || texts(&row(app, "Games")).contains("Not mounted"));
+    // Pulled out: its section goes.
+    fake.remove(&s.stick);
+    fake.remove(&format!("{}/drives/stick", papershell_core::storage::model::ROOT));
+    wait_for("gone", || !texts(&app.window).contains("SANDISK"));
+}
+
 fn file() -> Config {
     config::load().expect("config parses")
 }
@@ -463,6 +509,10 @@ fn every_control_writes_its_setting() {
     unsafe { std::env::set_var("DBUS_SYSTEM_BUS_ADDRESS", &bus.address) };
     let fake_nm = nm::FakeNm::start(&bus.connect());
     let fake_bluez = bluez::FakeBluez::start(&bus.connect(), true);
+    let disks = std::env::temp_dir().join(format!("papershell-settings-storage-{}", std::process::id()));
+    let fake_udisks = udisks::FakeUdisks::start(&bus.connect(), &disks);
+    // SAFETY: as above.
+    unsafe { std::env::set_var("PAPERSHELL_MOUNTINFO", fake_udisks.mountinfo()) };
     // The class, for a window rule while taking pictures.
     glib::set_prgname(Some("papershell-shot"));
     gtk::init().unwrap();
@@ -490,6 +540,8 @@ fn every_control_writes_its_setting() {
     displays(&app);
     network(&app, &fake_nm);
     bluetooth(&app, &fake_bluez);
+    storage(&app, &fake_udisks);
+    let _ = std::fs::remove_dir_all(&disks);
 
     // ── Audio ──
     app.go(Page::Audio);

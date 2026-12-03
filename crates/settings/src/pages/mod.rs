@@ -12,6 +12,7 @@ pub mod network;
 mod notifications;
 mod power;
 mod sound;
+pub mod storage;
 mod workspaces;
 
 use std::rc::Rc;
@@ -33,12 +34,13 @@ pub enum Page {
     Bluetooth,
     Controller,
     Audio,
+    Storage,
     Power,
     About,
 }
 
 impl Page {
-    pub const ALL: [Page; 11] = [
+    pub const ALL: [Page; 12] = [
         Page::Appearance,
         Page::Displays,
         Page::Workspaces,
@@ -48,6 +50,7 @@ impl Page {
         Page::Bluetooth,
         Page::Controller,
         Page::Audio,
+        Page::Storage,
         Page::Power,
         Page::About,
     ];
@@ -59,7 +62,7 @@ impl Page {
             Page::Launcher | Page::Notifications => "SHELL",
             Page::Network | Page::Bluetooth => "CONNECTIONS",
             Page::Controller => "INPUT",
-            Page::Audio | Page::Power | Page::About => "SYSTEM",
+            Page::Audio | Page::Storage | Page::Power | Page::About => "SYSTEM",
         }
     }
 
@@ -81,6 +84,7 @@ impl Page {
             Page::Launcher => "Launcher",
             Page::Notifications => "Notifications",
             Page::Audio => "Audio",
+            Page::Storage => "Storage",
             Page::Power => "Power",
             Page::About => "About",
             Page::Network => "Network",
@@ -96,6 +100,7 @@ impl Page {
             Page::Launcher => "Web shortcuts and file search.",
             Page::Notifications => "Where popups appear and how long they stay.",
             Page::Audio => "How the volume control in the bar behaves.",
+            Page::Storage => "Your drives, what's on them and how they are.",
             Page::Power => "What the power panel does.",
             Page::About => "Versions, files and the running shell.",
             Page::Network => "Wi-Fi, saved networks, hotspot and VPN.",
@@ -111,6 +116,7 @@ impl Page {
             Page::Launcher => "\u{f002}",
             Page::Notifications => "\u{f0f3}",
             Page::Audio => "\u{f028}",
+            Page::Storage => "\u{f0a0}",
             Page::Power => "\u{f011}",
             Page::About => "\u{f05a}",
             Page::Network => "\u{f1eb}",
@@ -128,6 +134,7 @@ pub fn build(app: &Rc<App>, p: Page) -> Vec<gtk::Box> {
         Page::Launcher => launcher::build(app),
         Page::Notifications => notifications::build(app),
         Page::Audio => audio::build(app),
+        Page::Storage => storage::build(app),
         Page::Power => power::build(app),
         Page::About => about::build(app),
         Page::Network => network::build(app),
