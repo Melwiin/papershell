@@ -39,6 +39,28 @@ fn shot(g: &Greeter, w: &gtk::Window, name: &str) {
     r.render_texture(&node, None).save_to_png(std::path::Path::new(&dir).join(format!("{name}.png"))).expect("png");
 }
 
+/// What's painted before the login screen is there looks the same, to the pixel.
+fn same_as_painted(g: &Greeter, w: &gtk::Window, theme: Theme) {
+    let (vw, vh) = (g.view.width(), g.view.height());
+    let snap = gtk::Snapshot::new();
+    gtk::WidgetPaintable::new(Some(&g.view)).snapshot(&snap, vw as f64, vh as f64);
+    let t = w.renderer().unwrap().render_texture(snap.to_node().unwrap(), None);
+    let stride = t.width() as usize * 4;
+    let mut drawn = vec![0u8; stride * t.height() as usize];
+    t.download(&mut drawn, stride);
+    let c = crate::paint::card(theme).unwrap();
+    let (left, top) = crate::scene::corner(vw, vh);
+    let mut off = 0;
+    for y in 0..c.h {
+        for x in 0..c.w {
+            let a = &drawn[((top + y) as usize * stride + (left + x) as usize * 4)..][..3];
+            let b = &c.bytes[((y * c.w + x) * 4) as usize..][..3];
+            off = off.max(a.iter().zip(b).map(|(a, b)| a.abs_diff(*b)).max().unwrap());
+        }
+    }
+    assert!(off <= 2, "differs by {off}");
+}
+
 #[test]
 #[ignore = "opens a window"]
 fn login_screen() {
@@ -56,6 +78,7 @@ fn login_screen() {
         g.wake();
         settle(250);
         shot(&g, &w, &format!("{tag}-1-splash"));
+        same_as_painted(&g, &w, theme);
         let mode = || g.shared.login.borrow().mode;
         let message = || g.shared.login.borrow().message.clone();
         until("the login", || crate::view::still(&g.shared));

@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# Let X start with the screens as they are right now (NVIDIA), so the desktop doesn't
+# have to switch them after logging in, which makes them go black.
+#
+#   login/displays           show what would be written
+#   login/displays --write   write it (asks for your password); used at the next start of X
+#   login/displays --undo    X decides again
+set -euo pipefail
+
+file=/etc/X11/xorg.conf.d/20-papershell-displays.conf
+
+die() { echo "login/displays: $*" >&2; exit 1; }
+
+# xrandr's text → an X configuration. Reads stdin.
+config() {
+    awk '
+        / connected / {
+            name = $1; mode = ""; primary = ($3 == "primary"); where = primary ? $4 : $3
+            if (where !~ /^[0-9]+x[0-9]+\+[0-9]+\+[0-9]+$/) { name = ""; next }   # off
+            rest = $0; sub(/.*[0-9]\+[0-9]+ /, "", rest)
+            if (rest !~ /^\(/) { print "turned or mirrored: " name > "/dev/stderr"; bad = 1 }
+            split(where, p, "+"); size = p[1]; at = "+" p[2] "+" p[3]
+            if (primary) first = name
+            next
+        }
+        / disconnected / { name = ""; next }
+        name != "" && $1 ~ /^[0-9]+x[0-9]+$/ && /\*/ {
+            if ($1 != size) { print "scaled: " name > "/dev/stderr"; bad = 1 }
+            for (i = 2; i <= NF; i++) if ($i ~ /\*/ || $(i + 1) ~ /^\*/) { r = $i; gsub(/[^0-9.]/, "", r); if (r != "") rate = int(r + 0.5) }
+            # nvidia calls the mode of 60 Hz just by its size; the others get a suffix.
+            mode = (rate == 60) ? size : size "_" rate
+            all = all (all == "" ? "" : ", ") name ": " mode " " at
+            name = ""
+        }
+        END {
+            if (bad || all == "") exit 1
+            print "# Written by papershell (login/displays): the screens as they were set up."
+            print "# Delete this file, or run login/displays --undo, to let X decide again."
+            print "Section \"Device\""
+            print "    Identifier \"papershell\""
+            print "    Driver \"nvidia\""
+            print "EndSection"
+            print ""
+            print "Section \"Screen\""
+            print "    Identifier \"papershell\""
+            print "    Device \"papershell\""
+            print "    # If the first can not be used, the second: what X does by itself."
+            print "    Option \"MetaModes\" \"" all "; nvidia-auto-select\""
+            if (first != "") print "    Option \"nvidiaXineramaInfoOrder\" \"" first "\""
+            print "EndSection"
+        }'
+}
+
+case "${1:-}" in
+    --stdin) config ;;
+    "" | --write)
+        [ -d /proc/driver/nvidia ] || die "only for NVIDIA's own driver"
+        text=$(xrandr --current | config) || die "this layout can't be written"
+        # Only modes the driver has accepted before.
+        log=/var/log/Xorg.0.log
+        [ -r "$log" ] || log=$HOME/.local/share/xorg/Xorg.0.log
+        for m in $(grep -o '[0-9]*x[0-9]*_[0-9]*' <<< "$text" | sort -u); do
+            grep -q "Setting mode.*$m" "$log" || die "the driver's log doesn't know the mode $m"
+        done
+        echo "$text"
+        if [ "${1:-}" = --write ]; then
+            sudo install -d -m 755 /etc/X11/xorg.conf.d
+            sudo tee "$file" <<< "$text" > /dev/null
+            echo
+            echo "Written to $file. Used at the next start of X; undo: login/displays --undo"
+        fi
+        ;;
+    --undo)
+        sudo rm -f "$file"
+        echo "Removed $file. Used at the next start of X."
+        ;;
+    *) die "usage: login/displays [--write | --undo]" ;;
+esac

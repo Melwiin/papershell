@@ -8,4 +8,4 @@ edition.workspace = true
 papershell-core.workspace = true
 gtk.workspace = true
 gdk4-x11 = "0.11"
-x11rb = "0.14"
+x11rb = { version = "0.14", features = ["randr"] }

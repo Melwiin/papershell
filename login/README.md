@@ -15,4 +15,8 @@ sudo login/install        # undo: sudo login/uninstall
 
 `install` undoes itself if anything goes wrong. It replaces LightDM's unit with one that takes over from Plymouth, and lets LightDM use the splash's console.
 
+## Fewer black screens
+
+Every change of a screen's mode makes the monitor go black for a moment. X starts NVIDIA's screens with their default (often 60 Hz); if your desktop then sets 144 Hz, they go black again after logging in. `login/displays --write` lets X start with the layout you have right now, so nothing is left to change. It refuses turned or scaled screens, and modes the driver hasn't used before. `login/displays --undo` takes it back.
+
 To look at it in a window (the password is `paper`): `papershell-greeter --preview`

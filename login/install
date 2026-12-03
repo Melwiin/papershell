@@ -67,6 +67,9 @@ text_entry() { grep -lq "$text" "$entries"/*-fallback*.conf; }
 check "login screen starts, as LightDM's user" runuser -u lightdm -- "$lib/papershell-greeter" --check
 check "login screen has all its libraries" complete
 check "LightDM will use it" says 'greeter-session=papershell-greeter'
+check "the card is painted early" says 'display-setup-script=.*--paint'
+# LightDM would give up if this failed, even without a screen.
+check "painting never fails" env DISPLAY=:987 "$lib/papershell-greeter" --paint
 check "LightDM will start the desktop" says 'user-session=papershell'
 check "LightDM will use the splash's console" says 'minimum-vt=1$'
 check "desktop session" test -x "$lib/session"

@@ -3,12 +3,14 @@
 //! Usage:
 //!   papershell-greeter             started by LightDM
 //!   papershell-greeter --preview   in a window, to look at it (the password is "paper")
+//!   papershell-greeter --paint     the splash's last picture on the bare screen (LightDM, before the greeter)
 //!   papershell-greeter --check     does it start at all?
 //!
 //! It begins with the boot splash's last picture and ends by leaving its own on the
 //! screen until the desktop is there. Ink or Paper: as the splash.
 
 mod login;
+mod paint;
 mod proto;
 mod scene;
 #[cfg(test)]
@@ -406,6 +408,10 @@ fn main() -> std::process::ExitCode {
     let r = match (arg.as_deref(), env_fd("LIGHTDM_TO_SERVER_FD"), env_fd("LIGHTDM_FROM_SERVER_FD")) {
         (Some("--check"), ..) => {
             println!("papershell-greeter {}", env!("CARGO_PKG_VERSION"));
+            Ok(())
+        }
+        (Some("--paint"), ..) => {
+            paint::run(theme(), after_splash());
             Ok(())
         }
         (Some("--preview"), ..) => preview(),
