@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Take the boot splash back: sudo plymouth/uninstall
+set -euo pipefail
+
+cmdline=/etc/kernel/cmdline
+fallback=/etc/kernel/cmdline_fb
+conf=/etc/plymouth/plymouthd.conf
+
+[ "$EUID" -eq 0 ] || { echo "plymouth/uninstall: run it with sudo" >&2; exit 1; }
+
+if [ -f "$cmdline.before-plymouth" ]; then
+    mv "$cmdline.before-plymouth" "$cmdline"
+fi
+if [ -f "$fallback.by-papershell" ]; then
+    rm -f "$fallback" "$fallback.by-papershell"
+fi
+if [ -f "$conf.before-papershell" ]; then
+    mv "$conf.before-papershell" "$conf"
+else
+    rm -f "$conf"
+fi
+rm -rf /usr/share/plymouth/themes/papershell-ink /usr/share/plymouth/themes/papershell-paper
+reinstall-kernels
+echo
+echo "The splash is gone. Plymouth itself stays; to remove it: sudo pacman -Rns plymouth"

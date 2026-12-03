@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=papershell Ink
+Description=One card, like the rest of papershell
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/papershell-ink
+ScriptFile=/usr/share/plymouth/themes/papershell-ink/papershell-ink.script

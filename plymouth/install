@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# Set up the boot splash: sudo plymouth/install [ink|paper]
+#
+# For systemd-boot with dracut and kernel-install (EndeavourOS). Every step can be
+# taken back with plymouth/uninstall. The "fallback" boot entry stays without splash.
+set -euo pipefail
+
+here=$(cd "$(dirname "$0")" && pwd)
+theme=papershell-${1:-ink}
+cmdline=/etc/kernel/cmdline
+fallback=/etc/kernel/cmdline_fb
+conf=/etc/plymouth/plymouthd.conf
+options="quiet splash loglevel=3 rd.udev.log_level=3"
+themes=/usr/share/plymouth/themes
+
+die() { echo "plymouth/install: $*" >&2; exit 1; }
+
+[ "$EUID" -eq 0 ] || die "run it with sudo"
+[ -f "$here/themes/$theme/$theme.plymouth" ] || die "no theme ${1:-ink}: ink or paper"
+[ -s "$cmdline" ] || die "$cmdline is missing: not a kernel-install system?"
+command -v reinstall-kernels lsinitrd bootctl > /dev/null || die "needs dracut and kernel-install-for-dracut"
+command -v plymouthd > /dev/null || die "install Plymouth first: sudo pacman -S plymouth"
+if [ -f /etc/kernel-install-for-dracut.conf ] && grep -qE '^NO_DRACUT_FALLBACK="?true' /etc/kernel-install-for-dracut.conf; then
+    die "the fallback boot entry is switched off in /etc/kernel-install-for-dracut.conf; without it there's no way back"
+fi
+
+echo "── Theme: $theme"
+for t in papershell-ink papershell-paper; do
+    rm -rf "${themes:?}/$t"
+    cp -r "$here/themes/$t" "$themes/$t"
+done
+chown -R root:root "$themes"/papershell-*
+chmod -R u=rwX,go=rX "$themes"/papershell-*
+mkdir -p /etc/plymouth
+[ -f "$conf" ] && [ ! -f "$conf.before-papershell" ] && cp -p "$conf" "$conf.before-papershell"
+printf '[Daemon]\nTheme=%s\nShowDelay=0\n' "$theme" > "$conf"
+
+echo "── Kernel options"
+[ -f "$cmdline.before-plymouth" ] || cp -p "$cmdline" "$cmdline.before-plymouth"
+if [ ! -f "$fallback" ]; then
+    echo "$(tr -s '[:space:]' ' ' < "$cmdline.before-plymouth" | sed 's/ $//') plymouth.enable=0" > "$fallback"
+    touch "$fallback.by-papershell"
+fi
+line=$(tr -s '[:space:]' ' ' < "$cmdline" | sed 's/ $//')
+for o in $options; do
+    case " $line " in *" $o "*) ;; *) line="$line $o" ;; esac
+done
+echo "$line" > "$cmdline"
+
+echo "── Boot images (takes a minute)"
+reinstall-kernels
+
+echo "── Check"
+boot=$(bootctl --print-boot-path)
+bad=0
+check() { if "${@:2}"; then echo "   ok    $1"; else echo "   BAD   $1"; bad=1; fi; }
+# (Not through a pipe: grep -q would end lsinitrd early, and that counts as a failure.)
+list=$(mktemp)
+trap 'rm -f "$list"' EXIT
+has() { grep -q "$1" "$list"; }
+for dir in /usr/lib/modules/*/; do
+    v=$(basename "$dir")
+    [ -f "$dir/vmlinuz" ] || continue
+    initrd=$(find "$boot" -maxdepth 3 -path "*/$v/initrd" | head -1)
+    entry=$(find "$boot/loader/entries" -name "*-$v.conf" -o -name "*-$v+*.conf" | head -1)
+    rescue=$(find "$boot/loader/entries" -name "*-$v-fallback*.conf" | head -1)
+    check "$v: boot image" test -s "$initrd"
+    lsinitrd "$initrd" > "$list" 2> /dev/null || true
+    check "$v: Plymouth in it" has 'bin/plymouthd'
+    check "$v: theme in it" has "$theme/card.png"
+    check "$v: graphics driver in it" has 'nvidia-drm\|amdgpu\|i915\|xe\.ko\|nouveau'
+    check "$v: root file system in the entry" grep -q 'root=' "$entry"
+    check "$v: splash in the entry" grep -qw 'splash' "$entry"
+    check "$v: fallback entry without splash" grep -q 'plymouth.enable=0' "$rescue"
+done
+
+if [ "$bad" -ne 0 ]; then
+    echo
+    echo "Something isn't right. Taking it back."
+    "$here/uninstall"
+    exit 1
+fi
+echo
+echo "Done. It shows the next time the computer starts."
+echo "If it doesn't start properly: choose the fallback entry in the boot menu, then run"
+echo "  sudo $here/uninstall"

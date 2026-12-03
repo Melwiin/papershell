@@ -1,0 +1,196 @@
+# papershell's boot splash: one card in the middle of the screen.
+#
+# generate.py puts the colors (BG_*, TEXT_*) in front of this and draws the pictures.
+
+WIDTH = 440;
+HEAD = 45;
+BODY = 226;
+FOOT = 49;
+HEIGHT = HEAD + BODY + FOOT;
+CELLS = 28;
+CELL_STEP = 14;
+PAD = 25;
+
+Window.SetBackgroundTopColor(BG_R, BG_G, BG_B);
+Window.SetBackgroundBottomColor(BG_R, BG_G, BG_B);
+
+mode = Plymouth.GetMode();
+kind = "boot";
+if (mode == "shutdown") kind = "shutdown";
+if (mode == "reboot") kind = "reboot";
+if (mode == "updates" || mode == "system-upgrade" || mode == "firmware-upgrade") kind = "update";
+# How far along it is is only known while starting and updating.
+measured = 0;
+if (kind == "boot" || kind == "update") measured = 1;
+
+fun part (file, z) {
+    image = Image(file);
+    sprite = Sprite(image);
+    sprite.SetZ(z);
+    sprite.SetOpacity(0);
+    local.it.sprite = sprite;
+    local.it.image = image;
+    return local.it;
+}
+
+card = part("card.png", 1);
+kanji = part("kanji-" + kind + ".png", 2);
+label = part("label-" + kind + ".png", 2);
+key = part("kanji-key.png", 2);
+key_label = part("label-password.png", 2);
+box = part("entry.png", 2);
+
+for (i = 0; i < CELLS; i++) {
+    cells[i] = part("cell.png", 2);
+    lit[i] = part("cell-on.png", 3);
+    glow[i] = 0;
+}
+
+BULLETS = 24;
+for (i = 0; i < BULLETS; i++) bullets[i] = part("bullet.png", 4);
+
+message.sprite = Sprite();
+message.sprite.SetZ(5);
+prompt.sprite = Sprite();
+prompt.sprite.SetZ(5);
+
+# ── Where things are ──
+
+fun put (what, x, y) {
+    what.sprite.SetX(Window.GetX() + Math.Int(x));
+    what.sprite.SetY(Window.GetY() + Math.Int(y));
+}
+
+fun layout () {
+    global.left = Math.Int((Window.GetWidth() - WIDTH) / 2);
+    global.top = Math.Int((Window.GetHeight() - HEIGHT) / 2);
+    put(card, left, top);
+    middle = left + WIDTH / 2;
+    body = top + HEAD + BODY / 2;
+    put(kanji, middle - kanji.image.GetWidth() / 2, body - kanji.image.GetHeight() / 2);
+    put(label, left + WIDTH - PAD - label.image.GetWidth(), top + (HEAD - label.image.GetHeight()) / 2);
+    put(key_label, left + WIDTH - PAD - key_label.image.GetWidth(), top + (HEAD - key_label.image.GetHeight()) / 2);
+    put(key, middle - key.image.GetWidth() / 2, top + HEAD + 38);
+    global.box_x = middle - box.image.GetWidth() / 2;
+    global.box_y = top + HEAD + BODY - box.image.GetHeight() - 32;
+    put(box, box_x, box_y);
+    y = top + HEAD + BODY + (FOOT - cells[0].image.GetHeight()) / 2;
+    for (i = 0; i < CELLS; i++) {
+        put(cells[i], left + PAD + i * CELL_STEP, y);
+        put(lit[i], left + PAD + i * CELL_STEP, y);
+    }
+}
+
+layout();
+
+# ── What it shows ──
+
+shown = 0;       # fading in
+asking = 0;      # 0 to 1: the password instead of the kanji
+asked = 0;
+count = 0;       # bullets
+progress = 0;
+target = 0;
+tick = 0;
+
+fun ease (now, goal, step) {
+    if (now < goal) return Math.Min(now + step, goal);
+    return Math.Max(now - step, goal);
+}
+
+fun refresh () {
+    global.tick = tick + 1;
+    global.shown = ease(shown, 1, 0.05);
+    global.asking = ease(asking, asked, 0.1);
+    card.sprite.SetOpacity(shown);
+    kanji.sprite.SetOpacity(shown * (1 - asking));
+    label.sprite.SetOpacity(shown * (1 - asking));
+    key.sprite.SetOpacity(shown * asking);
+    key_label.sprite.SetOpacity(shown * asking);
+    box.sprite.SetOpacity(shown * asking);
+    for (i = 0; i < BULLETS; i++) {
+        on = 0;
+        if (i < count) on = 1;
+        bullets[i].sprite.SetOpacity(on * shown * asking);
+    }
+
+    if (target > progress) global.progress = Math.Min(progress + Math.Max((target - progress) * 0.12, 0.002), target);
+    for (i = 0; i < CELLS; i++) {
+        goal = 0;
+        if (measured) {
+            if ((i + 0.5) / CELLS < progress) goal = 1;
+        } else {
+            # A few cells going round.
+            at = Math.Int(tick / 3) % (CELLS + 6);
+            if (i <= at && i > at - 6) goal = 1;
+        }
+        glow[i] = ease(glow[i], goal, 0.15);
+        cells[i].sprite.SetOpacity(shown);
+        lit[i].sprite.SetOpacity(shown * glow[i]);
+    }
+}
+
+Plymouth.SetRefreshFunction(refresh);
+
+fun boot_progress (time, share) {
+    if (kind == "boot" && share > target) global.target = Math.Min(share, 1);
+}
+Plymouth.SetBootProgressFunction(boot_progress);
+
+fun system_update (percent) {
+    global.measured = 1;
+    if (percent / 100 > target) global.target = percent / 100;
+}
+Plymouth.SetSystemUpdateFunction(system_update);
+
+# ── Questions ──
+
+fun note (sprite, text, y) {
+    image = Image.Text(text, MUTED_R, MUTED_G, MUTED_B, 1, "Sans 11");
+    sprite.SetImage(image);
+    sprite.SetX(Window.GetX() + Math.Int((Window.GetWidth() - image.GetWidth()) / 2));
+    sprite.SetY(Window.GetY() + Math.Int(y));
+    sprite.SetOpacity(1);
+}
+
+fun show_password (text, n) {
+    global.asked = 1;
+    global.count = Math.Min(n, BULLETS);
+    if (text != "") note(prompt.sprite, text, top + HEIGHT + 22);
+    step = 12;
+    from = left + WIDTH / 2 - (count * step - 5) / 2;
+    for (i = 0; i < count; i++) put(bullets[i], from + i * step, box_y + (box.image.GetHeight() - bullets[i].image.GetHeight()) / 2);
+}
+Plymouth.SetDisplayPasswordFunction(show_password);
+
+fun show_question (text, entry) {
+    note(prompt.sprite, text + "  " + entry, top + HEIGHT + 22);
+}
+Plymouth.SetDisplayQuestionFunction(show_question);
+
+fun show_normal () {
+    global.asked = 0;
+    global.count = 0;
+    prompt.sprite.SetOpacity(0);
+}
+Plymouth.SetDisplayNormalFunction(show_normal);
+
+fun show_message (text) {
+    note(message.sprite, text, top + HEIGHT + 50);
+}
+Plymouth.SetDisplayMessageFunction(show_message);
+
+fun hide_message (text) {
+    message.sprite.SetOpacity(0);
+}
+Plymouth.SetHideMessageFunction(hide_message);
+
+# A second screen may come later.
+Plymouth.SetDisplayHotplugFunction(layout);
+
+fun quit () {
+    if (measured) {
+        for (i = 0; i < CELLS; i++) lit[i].sprite.SetOpacity(1);
+    }
+}
+Plymouth.SetQuitFunction(quit);

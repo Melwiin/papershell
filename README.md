@@ -206,6 +206,7 @@ Settings live in `~/.config/papershell/config.toml`. The file is created with co
 crates/core       config, palette and stylesheet, saved state, wallpaper index
 crates/shell      the shell: one process, no toolkit other than GTK
 crates/settings   the settings app
+plymouth          the boot splash
 docs/art          these pictures, drawn by generate.py from the palette in theme.rs
 ```
 
