@@ -375,6 +375,10 @@ fn helper(app: &Rc<App>, args: &[&str], done: impl FnOnce(&Rc<App>, Result<(), O
             0 => Ok(()),
             126 => Err(None),
             _ if why.is_empty() => Err(Some("no permission".into())),
+            // It doesn't know what it's asked for.
+            _ if why.starts_with("usage:") => {
+                Err(Some("The helper is an older version. In a terminal, in papershell's folder: sudo storage/install".into()))
+            }
             _ => Err(Some(why)),
         };
         done(&a, r);
